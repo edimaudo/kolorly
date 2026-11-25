@@ -1,6 +1,6 @@
 import { requestExpandedMode } from "@devvit/web/client";
 import { api, isStandaloneMode, type GameResponse, type InitResponse, type RoundResult } from "./api";
-import { hslToHex, hslToRgb } from "../shared/colors";
+import { hslToHex, hslToRgb, palettePointToHsl } from "../shared/colors";
 import { formatShareText } from "../shared/shareText";
 import { endJourney, markAppReady, recordInteraction, recordProgress } from "./telemetry";
 
@@ -29,7 +29,6 @@ let currentInit: InitResponse | null = null;
 let currentGuess = "#808080";
 let frameHandle = 0;
 let isSubmitting = false;
-let cvdMode = false;
 let hintVisible = false;
 let lastResult: RoundResult | null = null;
 let selectedResultRound = 1;
@@ -47,7 +46,7 @@ function setSkipLink(targetId: string, label: string): void {
 }
 
 function paletteHomeButtonMarkup(): string {
-  return `<button class="home-nav-button" type="button" aria-label="Back to palette screen" title="Back to palette"><span aria-hidden="true">←</span><span>Home</span></button>`;
+  return `<button class="home-nav-button" type="button" aria-label="Return to the Kolorly home screen" title="Return to home">Home</button>`;
 }
 
 function bindPaletteHomeButton(): void {
@@ -61,6 +60,30 @@ function bindPaletteHomeButton(): void {
       showToast("Could not open the palette screen. Please try again.");
     }
   });
+}
+
+function gamePillMarkup(round: number, revealed = false): string {
+  const dots = Array.from({ length: 5 }, (_, index) => {
+    const complete = revealed ? index < round : index + 1 < round;
+    const current = !revealed && index + 1 === round;
+    return `<span class="round-dot${complete ? " done" : ""}${current ? " current" : ""}" aria-hidden="true"></span>`;
+  }).join("");
+  return `
+    <div class="game-pill" role="group" aria-label="Round ${round} of 5">
+      <span class="game-pill-label">ROUND ${round} OF 5</span>
+      <div class="round-track" role="progressbar" aria-label="Round progress" aria-valuemin="1" aria-valuemax="5" aria-valuenow="${round}" aria-valuetext="Round ${round} of 5">${dots}</div>
+    </div>`;
+}
+
+function timerMarkup(): string {
+  return `
+    <div class="timer-dock">
+      <div class="timer-wrap" role="timer" aria-label="Time remaining" aria-live="off">
+        <span class="timer-count" id="timer-count">12</span>
+        <div class="timer-track" aria-hidden="true"><div class="timer-fill" id="timer-fill"></div></div>
+        <span class="sr-only" id="timer-announcement" role="status" aria-live="polite" aria-atomic="true">12 seconds remaining</span>
+      </div>
+    </div>`;
 }
 
 function showToast(message: string): void {
@@ -87,18 +110,18 @@ function hslGuess(): string {
   return hslToHex(sliderState.h, sliderState.s, sliderState.l);
 }
 
-function drawPaletteSpectrum(canvas: HTMLCanvasElement, hue: number): void {
-  if (canvas.dataset.hue === String(hue)) return;
+function drawPaletteSpectrum(canvas: HTMLCanvasElement): void {
+  if (canvas.dataset.spectrum === "full-hue-lightness") return;
   const context = canvas.getContext("2d", { alpha: false });
   if (!context) return;
   const width = canvas.width;
   const height = canvas.height;
   const image = context.createImageData(width, height);
   for (let y = 0; y < height; y += 1) {
-    const lightness = 100 - (y / (height - 1)) * 100;
+    const lightness = 100 - (y / Math.max(1, height - 1)) * 100;
     for (let x = 0; x < width; x += 1) {
-      const saturation = (x / (width - 1)) * 100;
-      const [red, green, blue] = hslToRgb(hue, saturation, lightness).map((channel) => Math.round(channel * 255));
+      const hue = (x / Math.max(1, width - 1)) * 360;
+      const [red, green, blue] = hslToRgb(hue, 100, lightness).map((channel) => Math.round(channel * 255));
       const offset = (y * width + x) * 4;
       image.data[offset] = red;
       image.data[offset + 1] = green;
@@ -107,33 +130,35 @@ function drawPaletteSpectrum(canvas: HTMLCanvasElement, hue: number): void {
     }
   }
   context.putImageData(image, 0, 0);
-  canvas.dataset.hue = String(hue);
+  canvas.dataset.spectrum = "full-hue-lightness";
 }
 
 function gradientStyles(): void {
   const hue = sliderState.h;
   const saturation = sliderState.s;
   const lightness = sliderState.l;
-  const hueSliders = root!.querySelectorAll<HTMLInputElement>("#hue-slider, #palette-hue-slider");
-  const saturationSlider = root!.querySelector<HTMLInputElement>("#saturation-slider, #palette-saturation-slider");
-  const lightnessSlider = root!.querySelector<HTMLInputElement>("#lightness-slider, #palette-lightness-slider");
+  const hueSlider = root!.querySelector<HTMLInputElement>("#hue-slider");
+  const saturationSlider = root!.querySelector<HTMLInputElement>("#saturation-slider");
+  const lightnessSlider = root!.querySelector<HTMLInputElement>("#lightness-slider");
   const mixPane = root!.querySelector<HTMLElement>("#your-swatch");
   const palette = root!.querySelector<HTMLElement>("#sl-palette");
-  for (const hueSlider of hueSliders) {
+
+  if (hueSlider) {
     hueSlider.style.setProperty("--track", "linear-gradient(90deg,#f00 0%,#ff0 16.6%,#0f0 33.3%,#0ff 50%,#00f 66.6%,#f0f 83.3%,#f00 100%)");
   }
   if (saturationSlider) saturationSlider.style.setProperty("--track", `linear-gradient(90deg,hsl(${hue} 0% ${lightness}%),hsl(${hue} 100% ${lightness}%))`);
   if (lightnessSlider) lightnessSlider.style.setProperty("--track", `linear-gradient(90deg,#000000,hsl(${hue} ${saturation}% 50%),#ffffff)`);
   if (mixPane) mixPane.style.setProperty("--swatch", hslGuess());
+
   if (palette) {
     const canvas = palette.querySelector<HTMLCanvasElement>(".palette-spectrum");
-    if (canvas) drawPaletteSpectrum(canvas, hue);
+    if (canvas) drawPaletteSpectrum(canvas);
     const marker = palette.querySelector<HTMLElement>(".palette-marker");
     if (marker) {
-      marker.style.left = `${saturation}%`;
+      marker.style.left = `${(hue / 360) * 100}%`;
       marker.style.top = `${100 - lightness}%`;
     }
-    palette.setAttribute("aria-label", `Saturation and lightness palette. Saturation ${Math.round(saturation)} percent. Lightness ${Math.round(lightness)} percent. Use arrow keys to adjust.`);
+    palette.setAttribute("aria-label", `Full-spectrum colour palette. Hue ${Math.round(hue)} degrees. Lightness ${Math.round(lightness)} percent. Saturation is fixed at 100 percent. Use left and right arrows to change hue; use up and down arrows to change lightness.`);
   }
   currentGuess = hslGuess();
 }
@@ -141,25 +166,22 @@ function gradientStyles(): void {
 function updateSliderReadouts(): void {
   const values = { hue: `${Math.round(sliderState.h)}°`, saturation: `${Math.round(sliderState.s)}%`, lightness: `${Math.round(sliderState.l)}%` };
   const h = root!.querySelector<HTMLOutputElement>("#hue-value");
-  const s = root!.querySelector<HTMLOutputElement>("#saturation-value");
-  const l = root!.querySelector<HTMLOutputElement>("#lightness-value");
-  if (h) h.textContent = cvdMode ? values.hue : "";
-  if (s) s.textContent = cvdMode ? values.saturation : "";
-  if (l) l.textContent = cvdMode ? values.lightness : "";
-  for (const [id, value] of [["hue-slider", values.hue], ["palette-hue-slider", values.hue], ["saturation-slider", values.saturation], ["palette-saturation-slider", values.saturation], ["lightness-slider", values.lightness], ["palette-lightness-slider", values.lightness]] as const) {
-    root!.querySelector<HTMLInputElement>(`#${id}`)?.setAttribute("aria-valuetext", value);
-  }
-  const paletteReadout = root!.querySelector<HTMLElement>("#palette-value-readout");
-  if (paletteReadout) {
-    paletteReadout.hidden = !cvdMode;
-    paletteReadout.textContent = `Hue ${values.hue} · Saturation ${values.saturation} · Lightness ${values.lightness}`;
-  }
+  const sat = root!.querySelector<HTMLOutputElement>("#saturation-value");
+  const light = root!.querySelector<HTMLOutputElement>("#lightness-value");
+  if (h) h.textContent = values.hue;
+  if (sat) sat.textContent = values.saturation;
+  if (light) light.textContent = values.lightness;
+
+  root!.querySelector<HTMLInputElement>("#hue-slider")?.setAttribute("aria-valuetext", values.hue);
+  root!.querySelector<HTMLInputElement>("#saturation-slider")?.setAttribute("aria-valuetext", values.saturation);
+  root!.querySelector<HTMLInputElement>("#lightness-slider")?.setAttribute("aria-valuetext", values.lightness);
+  root!.querySelector<HTMLElement>("#sl-palette")?.setAttribute("aria-label", `Colour palette. Hue ${values.hue}; lightness ${values.lightness}; saturation is fixed at 100 percent. Use left and right arrows to change hue, and up and down arrows to change lightness.`);
 }
 
 function setSliderValues(): void {
-  const hue = root!.querySelector<HTMLInputElement>("#hue-slider, #palette-hue-slider");
-  const saturation = root!.querySelector<HTMLInputElement>("#saturation-slider, #palette-saturation-slider");
-  const lightness = root!.querySelector<HTMLInputElement>("#lightness-slider, #palette-lightness-slider");
+  const hue = root!.querySelector<HTMLInputElement>("#hue-slider");
+  const saturation = root!.querySelector<HTMLInputElement>("#saturation-slider");
+  const lightness = root!.querySelector<HTMLInputElement>("#lightness-slider");
   if (hue) hue.value = String(sliderState.h);
   if (saturation) saturation.value = String(sliderState.s);
   if (lightness) lightness.value = String(sliderState.l);
@@ -179,20 +201,18 @@ function mixerControlsMarkup(): string {
 
   return `
     <div class="palette-mixer" id="mixer-controls">
-      <div class="palette-square" id="sl-palette" role="group" tabindex="0" aria-label="Saturation and lightness palette. Saturation 50 percent. Lightness 50 percent. Use arrow keys to adjust." aria-describedby="palette-help">
-        <canvas class="palette-spectrum" width="201" height="201" aria-hidden="true"></canvas>
+      <div class="palette-square" id="sl-palette" role="group" aria-roledescription="two-axis colour picker" tabindex="0" aria-label="Colour palette. Use left and right arrows to change hue, and up and down arrows to change lightness. Saturation is fixed at 100 percent in this mode." aria-describedby="palette-announcement">
+        <canvas class="palette-spectrum" width="300" height="300" aria-hidden="true"></canvas>
         <span class="palette-marker" aria-hidden="true"></span>
       </div>
-      <p class="palette-help" id="palette-help">Choose saturation from left to right and lightness from bottom to top. Use the arrow keys when the square is focused.</p>
-      <div class="slider-control palette-hue-control"><label for="palette-hue-slider">Hue</label><input id="palette-hue-slider" type="range" min="0" max="360" step="1" value="180" aria-label="Hue" aria-describedby="slider-instructions" /><output id="hue-value" for="palette-hue-slider"></output></div>
-      <output class="palette-value-readout" id="palette-value-readout" hidden></output>
-      <div class="palette-accessible-controls" aria-label="Additional keyboard and screen reader controls">
-        <label class="sr-only" for="palette-saturation-slider">Saturation</label>
-        <input class="palette-accessible-range" id="palette-saturation-slider" type="range" min="0" max="100" step="1" value="50" aria-describedby="palette-help" />
-        <label class="sr-only" for="palette-lightness-slider">Lightness</label>
-        <input class="palette-accessible-range" id="palette-lightness-slider" type="range" min="0" max="100" step="1" value="50" aria-describedby="palette-help" />
-      </div>
+      <output class="sr-only" id="palette-announcement" aria-live="polite" aria-atomic="true"></output>
     </div>`;
+}
+
+function announcePaletteValue(): void {
+  const announcement = root!.querySelector<HTMLOutputElement>("#palette-announcement");
+  if (!announcement) return;
+  announcement.textContent = `Selected colour: hue ${Math.round(sliderState.h)} degrees, saturation 100 percent, lightness ${Math.round(sliderState.l)} percent.`;
 }
 
 function applyPalettePoint(clientX: number, clientY: number): void {
@@ -200,8 +220,13 @@ function applyPalettePoint(clientX: number, clientY: number): void {
   if (!palette) return;
   const rect = palette.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
-  sliderState.s = Math.round(Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) * 100);
-  sliderState.l = Math.round((1 - Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))) * 100);
+  const point = palettePointToHsl(
+    (clientX - rect.left) / rect.width,
+    (clientY - rect.top) / rect.height,
+  );
+  sliderState.h = Math.round(point.h);
+  sliderState.s = point.s;
+  sliderState.l = Math.round(point.l);
   setSliderValues();
 }
 
@@ -227,20 +252,7 @@ function bindMixerControls(): void {
     return;
   }
 
-  const hue = root!.querySelector<HTMLInputElement>("#palette-hue-slider");
-  const saturation = root!.querySelector<HTMLInputElement>("#palette-saturation-slider");
-  const lightness = root!.querySelector<HTMLInputElement>("#palette-lightness-slider");
   const palette = root!.querySelector<HTMLElement>("#sl-palette");
-  for (const [input, key] of [[hue, "h"], [saturation, "s"], [lightness, "l"]] as const) {
-    if (!input) continue;
-    input.addEventListener("pointerdown", hideHint, { once: true });
-    input.addEventListener("keydown", hideHint, { once: true });
-    input.addEventListener("input", () => {
-      if (isSubmitting) return;
-      sliderState[key] = Number(input.value);
-      setSliderValues();
-    });
-  }
   if (!palette) return;
   palette.addEventListener("pointerdown", (event: PointerEvent) => {
     if (isSubmitting) return;
@@ -256,25 +268,29 @@ function bindMixerControls(): void {
   const releasePointer = (event: PointerEvent) => {
     if (activePalettePointer === event.pointerId) activePalettePointer = null;
   };
-  palette.addEventListener("pointerup", releasePointer);
+  palette.addEventListener("pointerup", (event: PointerEvent) => {
+    releasePointer(event);
+    announcePaletteValue();
+  });
   palette.addEventListener("pointercancel", releasePointer);
   palette.addEventListener("keydown", (event: KeyboardEvent) => {
     if (isSubmitting) return;
     const step = event.shiftKey ? 10 : 1;
     let handled = true;
     switch (event.key) {
-      case "ArrowLeft": sliderState.s = Math.max(0, sliderState.s - step); break;
-      case "ArrowRight": sliderState.s = Math.min(100, sliderState.s + step); break;
+      case "ArrowLeft": sliderState.h = Math.max(0, sliderState.h - step); break;
+      case "ArrowRight": sliderState.h = Math.min(360, sliderState.h + step); break;
       case "ArrowDown": sliderState.l = Math.max(0, sliderState.l - step); break;
       case "ArrowUp": sliderState.l = Math.min(100, sliderState.l + step); break;
-      case "Home": sliderState.s = 0; break;
-      case "End": sliderState.s = 100; break;
+      case "Home": sliderState.h = 0; break;
+      case "End": sliderState.h = 360; break;
       default: handled = false;
     }
     if (handled) {
       event.preventDefault();
       hideHint();
       setSliderValues();
+      announcePaletteValue();
     }
   });
 }
@@ -286,12 +302,13 @@ function bindMixerModeButtons(): void {
       const nextMode = button.dataset.mixerMode;
       if (nextMode !== "palette" && nextMode !== "sliders") return;
       mixerMode = nextMode;
+      if (mixerMode === "palette") sliderState.s = 100;
       try { localStorage.setItem(MIXER_MODE_KEY, mixerMode); } catch { /* preference remains for this session */ }
       root!.querySelectorAll<HTMLButtonElement>("[data-mixer-mode]").forEach((option) => {
         option.setAttribute("aria-pressed", String(option.dataset.mixerMode === mixerMode));
       });
       const hint = root!.querySelector<HTMLElement>("#hint-pill");
-      if (hint) hint.textContent = mixerMode === "palette" ? "Choose within the square" : "Drag sliders to match";
+      if (hint) hint.textContent = mixerMode === "palette" ? "Choose a colour" : "Adjust HSL values";
       const controls = root!.querySelector<HTMLElement>("#mixer-controls");
       if (controls) controls.outerHTML = mixerControlsMarkup();
       setSliderValues();
@@ -314,15 +331,12 @@ function renderGame(state: GameResponse, init?: InitResponse): void {
   currentGame = state;
   lastResult = null;
   isSubmitting = false;
-  cvdMode = false;
   sliderState.h = 180;
-  sliderState.s = 50;
+  sliderState.s = mixerMode === "palette" ? 100 : 50;
   sliderState.l = 50;
 
   if (isStandaloneMode) document.body.classList.add("standalone-site");
   if (state.status === "COMPLETED") {
-    // Reopening a completed challenge always opens the result card. The final reveal
-    // is shown immediately after submission and remains there until the player continues.
     renderResult(state);
     return;
   }
@@ -343,26 +357,11 @@ function renderGame(state: GameResponse, init?: InitResponse): void {
   const round = state.round;
   hintVisible = false;
   try { hintVisible = localStorage.getItem(HINT_KEY) !== "1"; } catch { hintVisible = true; }
-  const dots = Array.from({ length: 5 }, (_, index) => {
-    const number = index + 1;
-    const className = number < state.currentRound ? "round-dot done" : number === state.currentRound ? "round-dot current" : "round-dot";
-    return `<span class="${className}" aria-hidden="true"></span>`;
-  }).join("");
 
   root!.innerHTML = `
-    <header class="game-hud" aria-label="Game status">
-      <div class="round-track" role="progressbar" aria-label="Round progress" aria-valuemin="1" aria-valuemax="5" aria-valuenow="${state.currentRound}" aria-valuetext="Round ${state.currentRound} of 5">${dots}</div>
-      <div class="timer-wrap" role="timer" aria-label="Time remaining" aria-live="off">
-        <span class="timer-count" id="timer-count">12.0</span>
-        <div class="timer-track" aria-hidden="true"><div class="timer-fill" id="timer-fill"></div></div>
-        <span class="sr-only" id="timer-announcement" role="status" aria-live="polite" aria-atomic="true">12 seconds remaining</span>
-      </div>
-      <button class="cvd-button" id="cvd-toggle" type="button" aria-pressed="false" aria-label="Enable numeric HSL readouts for colour-vision support" title="Show numeric HSL readouts">CVD</button>
-      ${paletteHomeButtonMarkup()}
-    </header>
     <header class="round-heading">
-      <div><p class="round-kicker">${state.isArchive ? "ARCHIVE PRACTICE" : `DAILY SWATCH · ${escapeHtml(dateLabel(state.date))}`}</p><h1 id="round-heading" tabindex="-1">${escapeHtml(round.label)}</h1></div>
-      <span class="round-count">Round ${state.currentRound} of 5</span>
+      <div class="round-heading-copy"><p class="round-kicker">${state.isArchive ? "ARCHIVE PRACTICE" : `DAILY SWATCH · ${escapeHtml(dateLabel(state.date))}`}</p><h1 id="round-heading" tabindex="-1">${escapeHtml(round.label)}</h1></div>
+      ${gamePillMarkup(state.currentRound)}
     </header>
     <section class="arena" aria-label="Colour comparison. Target colour above, your mix below.">
       <div class="swatch-pane target" style="--swatch:${round.targetHex}" id="target-swatch"><span class="swatch-label">TARGET</span></div>
@@ -374,33 +373,27 @@ function renderGame(state: GameResponse, init?: InitResponse): void {
         <h2 class="studio-title" id="studio-heading" tabindex="-1">Studio mixer</h2>
         <div class="studio-tools">
           <div class="mixer-mode-switch" role="group" aria-label="Choose colour controls">
-            <button class="mixer-mode-button" type="button" data-mixer-mode="palette" aria-pressed="${mixerMode === "palette"}">Square palette</button>
+            <button class="mixer-mode-button" type="button" data-mixer-mode="palette" aria-pressed="${mixerMode === "palette"}">Palette</button>
             <button class="mixer-mode-button" type="button" data-mixer-mode="sliders" aria-pressed="${mixerMode === "sliders"}">Sliders</button>
           </div>
-          ${hintVisible ? `<span class="hint-pill" id="hint-pill">${mixerMode === "palette" ? "Choose within the square" : "Drag sliders to match"}</span>` : ""}
         </div>
       </div>
+      ${hintVisible ? `<span class="hint-pill" id="hint-pill">${mixerMode === "palette" ? "Choose a colour" : "Drag sliders to match"}</span>` : ""}
       <p class="sr-only" id="slider-instructions">Adjust hue, saturation and lightness with the arrow keys or by dragging. Hue ranges from 0 to 360 degrees. Saturation and lightness range from 0 to 100 percent.</p>
       ${mixerControlsMarkup()}
     </section>
-    <footer class="action-footer"><button class="primary-button lock-button" id="lock-button" type="button">Lock in colour <span aria-hidden="true">→</span></button></footer>
+    ${timerMarkup()}
+    <footer class="action-footer game-actions">
+      <button class="primary-button lock-button" id="lock-button" type="button">Lock in colour</button>
+      ${paletteHomeButtonMarkup()}
+    </footer>
   `;
   setSkipLink("studio-heading", "Skip to colour controls");
   bindPaletteHomeButton();
-
   root!.querySelector<HTMLElement>("#round-heading")?.focus();
   setSliderValues();
   bindMixerModeButtons();
   bindMixerControls();
-  root!.querySelector<HTMLButtonElement>("#cvd-toggle")?.addEventListener("click", () => {
-    cvdMode = !cvdMode;
-    const button = root!.querySelector<HTMLButtonElement>("#cvd-toggle");
-    button?.setAttribute("aria-pressed", String(cvdMode));
-    button?.setAttribute("aria-label", cvdMode ? "Disable numeric HSL readouts" : "Enable numeric HSL readouts for colour-vision support");
-    button!.textContent = cvdMode ? "CVD on" : "CVD";
-    updateSliderReadouts();
-    void recordInteraction("cvd_toggle");
-  });
   root!.querySelector<HTMLButtonElement>("#lock-button")?.addEventListener("click", () => void submitGuess(false));
   runTimer(state.roundStartedAt);
   void init;
@@ -417,9 +410,9 @@ function runTimer(startedAt: number): void {
   const tick = () => {
     const remaining = Math.max(0, ROUND_MS - (Date.now() - startedAt));
     const fraction = remaining / ROUND_MS;
-    const display = (remaining / 1000).toFixed(1);
-    if (count.textContent !== display) count.textContent = display;
     const wholeSeconds = Math.ceil(remaining / 1000);
+    const display = String(wholeSeconds);
+    if (count.textContent !== display) count.textContent = display;
     if (announcement && announceAt.has(wholeSeconds) && wholeSeconds !== lastAnnouncedSecond) {
       announcement.textContent = `${wholeSeconds} seconds remaining`;
       lastAnnouncedSecond = wholeSeconds;
@@ -467,20 +460,14 @@ async function submitGuess(timeout: boolean): Promise<void> {
 function renderReveal(result: RoundResult, session: Omit<GameResponse, "ok" | "round">): void {
   stopTimer();
   const nextColor = result.guessHex;
-  const dots = Array.from({ length: 5 }, (_, index) => `<span class="round-dot ${index < result.round ? "done" : ""}" aria-hidden="true"></span>`).join("");
   const crowdDetail = result.crowdCount > 0
     ? `Subreddit average: ${result.crowdAccuracyPct.toFixed(1)}% match · ${result.crowdAvgHex} · ${result.crowdCount} guess${result.crowdCount === 1 ? "" : "es"}`
     : !isStandaloneMode ? "No community guesses yet." : "";
 
   root!.innerHTML = `
-    <header class="game-hud" aria-label="Game status">
-      <div class="round-track" role="progressbar" aria-label="Round progress" aria-valuemin="1" aria-valuemax="5" aria-valuenow="${result.round}" aria-valuetext="Round ${result.round} of 5">${dots}</div>
-      <div class="timer-wrap timer-complete" aria-label="Round complete"><span class="timer-count">Done</span><div class="timer-track" aria-hidden="true"><div class="timer-fill" style="transform:scaleX(0)"></div></div></div>
-      <span class="round-count">${result.round} / 5</span>
-      ${paletteHomeButtonMarkup()}
-    </header>
     <header class="round-heading">
-      <div><p class="round-kicker">SWATCH ${result.round} REVEALED</p><h1 id="reveal-heading" tabindex="-1">Your match</h1></div>
+      <div class="round-heading-copy"><p class="round-kicker">SWATCH ${result.round} REVEALED</p><h1 id="reveal-heading" tabindex="-1">Your match</h1></div>
+      ${gamePillMarkup(result.round, true)}
     </header>
     <section class="arena revealed" aria-label="Colour reveal. Target colour above, your mix below.">
       <div class="swatch-pane target" style="--swatch:${result.targetHex}">
@@ -497,13 +484,16 @@ function renderReveal(result: RoundResult, session: Omit<GameResponse, "ok" | "r
     </section>
     <section class="reveal-summary" aria-label="Round result details">
       <div class="reveal-summary-main">
-        <p class="reveal-meta"><strong>Perceptual difference (ΔE₀₀):</strong> ${result.deltaE.toFixed(2)}${result.timedOut ? " · Time expired" : ""}</p>
+        ${result.timedOut ? '<p class="reveal-meta"><strong>Time expired.</strong> This round received 0 points.</p>' : ""}
         ${crowdDetail ? `<p class="reveal-meta">${escapeHtml(crowdDetail)}</p>` : ""}
         ${result.triviaTitle ? `<p class="reveal-meta"><strong>${escapeHtml(result.triviaTitle)}</strong>${result.triviaNote ? ` · ${escapeHtml(result.triviaNote)}` : ""}</p>` : ""}
       </div>
       <p class="reveal-prompt">Review your match, then continue when you're ready.</p>
     </section>
-    <footer class="action-footer"><button class="primary-button next-button" id="next-swatch" type="button">${session.status === "COMPLETED" ? "See your results" : "Next swatch"}<span aria-hidden="true">→</span></button></footer>
+    <footer class="action-footer game-actions">
+      <button class="primary-button next-button" id="next-swatch" type="button">${session.status === "COMPLETED" ? "See your results" : "Next swatch"}</button>
+      ${paletteHomeButtonMarkup()}
+    </footer>
   `;
   setSkipLink("next-swatch", "Skip to continue");
   bindPaletteHomeButton();
@@ -564,7 +554,6 @@ function resultDetail(_state: GameResponse, round: RoundResult): string {
     <div class="detail-values">
       <div class="detail-value"><span>Target</span><strong><i class="detail-colour-chip" style="--chip:${round.targetHex}" aria-hidden="true"></i>${round.targetHex}</strong></div>
       <div class="detail-value"><span>Your mix</span><strong><i class="detail-colour-chip" style="--chip:${round.guessHex}" aria-hidden="true"></i>${round.guessHex}</strong></div>
-      <div class="detail-value"><span>ΔE₀₀</span><strong>${round.deltaE.toFixed(2)}</strong></div>
       ${crowdValue}
     </div>
     ${round.triviaNote ? `<p class="trivia-note">${escapeHtml(round.triviaNote)}</p>` : ""}
@@ -615,7 +604,7 @@ function renderResult(state: GameResponse): void {
 
   root!.innerHTML = `
     <section class="result-shell">
-      <header class="result-topline"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>kolorly</span></div><div class="result-top-actions"><span class="issue-badge">#${String(state.issueNumber).padStart(3, "0")} · ${escapeHtml(dateLabel(state.date))}</span>${paletteHomeButtonMarkup()}</div></header>
+      <header class="result-topline"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>kolorly</span></div><span class="issue-badge">#${String(state.issueNumber).padStart(3, "0")} · ${escapeHtml(dateLabel(state.date))}</span></header>
       <section class="result-hero" aria-labelledby="result-title">
         <h1 id="result-title" tabindex="-1">${title}</h1>
         <div class="score-line"><strong class="score-total">${state.totalScore.toLocaleString("en-CA")}</strong><span class="score-denom">/ 5,000 points</span></div>
@@ -628,7 +617,7 @@ function renderResult(state: GameResponse): void {
       <details class="scoring-explainer">
         <summary>How scoring works</summary>
         <div class="scoring-explainer-body">
-          <p><strong>ΔE₀₀ (CIEDE2000)</strong> estimates the perceptual difference between the target colour and your mix. It compares lightness, chroma (colour intensity) and hue, with adjustments for how people perceive those differences. A lower value is closer; 0 means the colours are identical.</p>
+          <p>Kolorly compares the target and your mix using a colour-difference measure designed to better reflect how people see colour. The technical name is <strong>CIEDE2000</strong>, and its result is written as <strong>ΔE₀₀</strong>. You do not need to interpret this number to play: your match percentage and points are the player-facing score. The difference value is included for anyone interested in the calculation behind that score. A lower value means a closer colour match; 0 means the colours are identical.</p>
           <ol>
             <li>Kolorly converts the target and your mix from sRGB into CIELAB colour values.</li>
             <li>It calculates their CIEDE2000 colour difference, shown as ΔE₀₀.</li>
@@ -639,6 +628,7 @@ function renderResult(state: GameResponse): void {
         </div>
       </details>
       <section class="community-actions" aria-label="Result actions">${actions}</section>
+      <footer class="result-footer">${paletteHomeButtonMarkup()}</footer>
     </section>
   `;
   setSkipLink("result-title", "Skip to results");

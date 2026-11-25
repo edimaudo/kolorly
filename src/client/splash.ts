@@ -54,7 +54,7 @@ function render(data: InitResponse): void {
       </div>
       <div class="inline-footer">
         <p class="inline-status">${escapeHtml(statusLine)}</p>
-        <button class="primary-button" id="play-button" type="button">${buttonLabel}<span aria-hidden="true">→</span></button>
+        <button class="primary-button" id="play-button" type="button">${buttonLabel}</button>
         ${footerNote || communityNote ? `<div class="inline-footnote">${footerNote ? `<span>${escapeHtml(footerNote)}</span>` : ""}${communityNote}</div>` : ""}
       </div>
     </section>

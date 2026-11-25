@@ -42,6 +42,19 @@ export function hslToHex(h: number, s: number, l: number): string {
   return rgbToHex(r, g, b);
 }
 
+/** Maps a normalised square-palette point to a full-saturation HSL colour.
+ * Left-to-right selects hue; top-to-bottom selects lightness.
+ */
+export function palettePointToHsl(x: number, y: number): HslColor {
+  const horizontal = clamp(x);
+  const vertical = clamp(y);
+  return {
+    h: horizontal * 360,
+    s: 100,
+    l: (1 - vertical) * 100,
+  };
+}
+
 export function hexToRgb(hex: string): [number, number, number] {
   const normalised = hex.trim().replace(/^#/, "");
   if (!/^[0-9a-fA-F]{6}$/.test(normalised)) {
