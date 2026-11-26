@@ -46,18 +46,18 @@ function setSkipLink(targetId: string, label: string): void {
 }
 
 function endGameButtonMarkup(): string {
-  return `<button class="end-game-button" type="button" aria-label="End game and return to the Kolorly home screen">End game</button>`;
+  return `<button class="return-home-button" type="button" aria-label="Return to the Kolorly home page">Return to home page</button>`;
 }
 
 function bindEndGameButton(): void {
-  root!.querySelector<HTMLButtonElement>(".end-game-button")?.addEventListener("click", (event) => {
+  root!.querySelector<HTMLButtonElement>(".return-home-button")?.addEventListener("click", (event) => {
     try {
       // Devvit 0.15 supports switching entry points while already expanded.
       // The Vercel adapter maps this same action back to the browser landing page.
       requestExpandedMode(event, "home", { title: "Kolorly" });
     } catch (error) {
-      console.error("[kolorly] Could not end the game and return home", error);
-      showToast("Could not return to the home screen. Please try again.");
+      console.error("[kolorly] Could not return to the home page", error);
+      showToast("Could not return to the home page. Please try again.");
     }
   });
 }
@@ -360,13 +360,13 @@ function renderGame(state: GameResponse, init?: InitResponse): void {
   try { hintVisible = localStorage.getItem(HINT_KEY) !== "1"; } catch { hintVisible = true; }
 
   root!.innerHTML = `
+    <header class="round-heading">
+      <div class="round-heading-copy"><p class="round-kicker">${state.isArchive ? "ARCHIVE PRACTICE" : `DAILY SWATCH · ${escapeHtml(dateLabel(state.date))}`}</p><h1 id="round-heading" tabindex="-1">${escapeHtml(round.label)}</h1></div>
+    </header>
     <div class="game-hud" aria-label="Game status">
       ${gamePillMarkup(state.currentRound)}
       ${timerMarkup()}
     </div>
-    <header class="round-heading">
-      <div class="round-heading-copy"><p class="round-kicker">${state.isArchive ? "ARCHIVE PRACTICE" : `DAILY SWATCH · ${escapeHtml(dateLabel(state.date))}`}</p><h1 id="round-heading" tabindex="-1">${escapeHtml(round.label)}</h1></div>
-    </header>
     <section class="arena" aria-label="Colour comparison. Target colour above, your mix below.">
       <div class="swatch-pane target" style="--swatch:${round.targetHex}" id="target-swatch"><span class="swatch-label">TARGET</span></div>
       <div class="swatch-divider" aria-hidden="true"></div>
@@ -614,28 +614,37 @@ function renderResult(state: GameResponse): void {
       <header class="result-topline"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>kolorly</span></div><span class="issue-badge">#${String(state.issueNumber).padStart(3, "0")} · ${escapeHtml(dateLabel(state.date))}</span></header>
       <section class="result-hero" aria-labelledby="result-title">
         <h1 id="result-title" tabindex="-1">${title}</h1>
-        <div class="score-line"><strong class="score-total">${state.totalScore.toLocaleString("en-CA")}</strong><span class="score-denom">/ 5,000 points</span></div>
+        <div class="score-line"><strong class="score-total">${percentage.toFixed(1)}%</strong><span class="score-denom">accuracy</span><span class="score-points">${state.totalScore.toLocaleString("en-CA")} points earned</span></div>
         <div class="result-stats">${statItems.join("")}</div>
       </section>
       ${state.isArchive ? '<div class="practice-label">ARCHIVE PRACTICE · DOES NOT AFFECT STREAKS OR LEADERBOARDS</div>' : ""}
-      <div class="result-section-title"><h2>Your five swatches</h2><span>Select a swatch to inspect it</span></div>
-      <div class="review-strip">${tiles}</div>
-      <section class="detail-drawer" id="detail-drawer" aria-live="polite">${detailRound ? resultDetail(state, detailRound) : "No swatches to inspect."}</section>
-      <details class="scoring-explainer">
-        <summary>How scoring works</summary>
-        <div class="scoring-explainer-body">
-          <p>Kolorly compares the target and your mix using a colour-difference measure designed to better reflect how people see colour. The technical name is <strong>CIEDE2000</strong>, and its result is written as <strong>ΔE₀₀</strong>. You do not need to interpret this number to play: your match percentage and points are the player-facing score. The difference value is included for anyone interested in the calculation behind that score. A lower value means a closer colour match; 0 means the colours are identical.</p>
-          <ol>
-            <li>Kolorly converts the target and your mix from sRGB into CIELAB colour values.</li>
-            <li>It calculates their CIEDE2000 colour difference, shown as ΔE₀₀.</li>
-            <li>It converts that difference into a game accuracy score: <code>clamp(100 − (ΔE₀₀ × 2.2), 0, 100)</code>.</li>
-            <li>Round points are <code>round(accuracy × 10)</code>, up to 1,000 points per swatch.</li>
-          </ol>
-          <p class="scoring-note">The 2.2 multiplier is Kolorly's game-scoring scale; it is not part of the CIEDE2000 standard. The five swatches can earn up to 5,000 points.</p>
-        </div>
-      </details>
-      <section class="community-actions" aria-label="Result actions">${actions}</section>
-      <footer class="result-footer">${endGameButtonMarkup()}</footer>
+      <section class="result-review" aria-label="Your swatch results">
+        <div class="result-section-title"><h2>Your five swatches</h2><span>Select a swatch to inspect it</span></div>
+        <div class="review-strip">${tiles}</div>
+        <section class="detail-drawer" id="detail-drawer" aria-live="polite">${detailRound ? resultDetail(state, detailRound) : "No swatches to inspect."}</section>
+      </section>
+      <aside class="result-side">
+        <section class="community-actions" aria-label="Result actions">${actions}</section>
+        <details class="settings-section">
+          <summary>Settings</summary>
+          <div class="settings-section-body">
+            <details class="scoring-explainer">
+              <summary>How scoring works</summary>
+              <div class="scoring-explainer-body">
+                <p>Kolorly compares the target and your mix using a colour-difference measure designed to better reflect how people see colour. The technical name is <strong>CIEDE2000</strong>, and its result is written as <strong>ΔE₀₀</strong>. You do not need to interpret this number to play: your match percentage and points are the player-facing score. A lower difference means a closer colour match; 0 means the colours are identical.</p>
+                <ol>
+                  <li>Kolorly converts the target and your mix from sRGB into CIELAB colour values.</li>
+                  <li>It calculates their CIEDE2000 colour difference, shown as ΔE₀₀.</li>
+                  <li>It converts that difference into game accuracy: <code>clamp(100 − (ΔE₀₀ × 2.2), 0, 100)</code>.</li>
+                  <li>Round points are <code>round(accuracy × 10)</code>, up to 1,000 points per swatch.</li>
+                </ol>
+                <p class="scoring-note">The 2.2 multiplier is Kolorly's game-scoring scale, not part of the CIEDE2000 standard. Each swatch can earn up to 1,000 points. The result is presented primarily as percentage accuracy; points are supporting feedback.</p>
+              </div>
+            </details>
+          </div>
+        </details>
+        <button class="return-home-button" type="button" aria-label="Return to the Kolorly home page">Return to home page</button>
+      </aside>
     </section>
   `;
   setSkipLink("result-title", "Skip to results");

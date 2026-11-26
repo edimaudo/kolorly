@@ -1118,3 +1118,78 @@ body.game-page { -webkit-tap-highlight-color: transparent; }
     justify-items: stretch;
   }
 }
+
+/* Revised hierarchy: swatch identity first, then round/timer status. */
+.game-shell:not(.results-mode) { gap: 12px; }
+.game-shell:not(.results-mode) > .round-heading { order: 0; min-height: 56px; }
+.game-shell:not(.results-mode) > .game-hud { order: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, .9fr); align-items: center; gap: 12px; }
+.game-shell:not(.results-mode) > .arena { order: 2; }
+.game-shell:not(.results-mode) > .studio { order: 3; }
+.game-shell:not(.results-mode) > .action-footer { order: 4; }
+.game-pill { width: 100%; min-width: 0; justify-content: space-between; }
+.game-pill .round-track { flex: 1 1 auto; justify-content: flex-end; }
+.game-hud .timer-dock { min-width: 0; }
+.studio { gap: 12px; padding: 16px 18px 18px; }
+.studio-top { min-height: 40px; }
+.palette-mixer { width: 100%; gap: 0; }
+.palette-square { width: min(100%, 420px); }
+
+/* Results: balanced two-column desktop composition; one-column mobile flow. */
+.result-shell {
+  width: min(100%, 1040px);
+  max-width: 1040px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, .85fr);
+  grid-template-areas:
+    "top top"
+    "hero hero"
+    "review side";
+  align-items: start;
+  gap: 14px 18px;
+  padding: 12px 0 18px;
+}
+.result-topline { grid-area: top; }
+.result-hero { grid-area: hero; padding: 18px 22px; }
+.result-hero h1 { font-size: clamp(22px, 3vw, 28px); }
+.score-line { margin-top: 8px; }
+.score-total { font-size: clamp(38px, 5vw, 50px); }
+.result-stats { margin-top: 10px; }
+.result-review { grid-area: review; min-width: 0; display: grid; gap: 10px; }
+.review-strip { gap: 7px; }
+.review-tile { min-height: 76px; padding: 7px; gap: 6px; }
+.review-swatches { height: 36px; }
+.detail-drawer { min-height: 86px; padding: 12px 14px; gap: 8px; }
+.detail-values { gap: 8px 12px; }
+.result-side { grid-area: side; min-width: 0; display: grid; gap: 12px; }
+.community-actions { padding: 14px; gap: 10px; }
+.share-heading p { display: none; }
+.share-action-buttons { grid-template-columns: minmax(0, 1fr); }
+.share-button, .copy-breakdown-button { min-height: 46px; }
+.settings-section { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: clip; }
+.settings-section > summary { min-height: 48px; display: flex; align-items: center; padding: 12px 16px; color: var(--ink); font-size: 15px; font-weight: 750; cursor: pointer; }
+.settings-section > summary:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.settings-section-body { padding: 0 12px 12px; }
+.settings-section .scoring-explainer { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.settings-section .scoring-explainer summary { min-height: 42px; padding: 9px 4px; }
+.settings-section .scoring-explainer-body { padding: 0 4px 8px; font-size: 13px; line-height: 1.5; }
+.return-home-button { width: 100%; min-height: 50px; display: inline-flex; align-items: center; justify-content: center; padding: 12px 18px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--ink); font: inherit; font-size: 15px; font-weight: 750; }
+.return-home-button:hover { background: var(--surface-raised); }
+.return-home-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.result-footer { display: none; }
+.practice-label { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+  .result-shell { width: 100%; grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "hero" "review" "side"; gap: 12px; padding: 10px 0 18px; }
+  .result-hero { padding: 18px; }
+  .result-side { gap: 10px; }
+  .share-heading p { display: block; }
+  .share-action-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 460px) {
+  .game-shell:not(.results-mode) > .game-hud { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .game-pill { min-height: 42px; }
+  .palette-square { width: min(100%, 390px); }
+  .share-action-buttons { grid-template-columns: minmax(0, 1fr); }
+  .result-section-title { align-items: flex-start; flex-direction: column; gap: 3px; }
+  .result-section-title span { font-size: 12px; }
+}
+.score-points { display: inline-flex; align-items: baseline; color: var(--muted); font-size: 14px; font-weight: 650; }
