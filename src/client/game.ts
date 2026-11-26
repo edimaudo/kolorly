@@ -45,19 +45,19 @@ function setSkipLink(targetId: string, label: string): void {
   link.textContent = label;
 }
 
-function paletteHomeButtonMarkup(): string {
-  return `<button class="home-nav-button" type="button" aria-label="Return to the Kolorly home screen" title="Return to home">Home</button>`;
+function endGameButtonMarkup(): string {
+  return `<button class="end-game-button" type="button" aria-label="End game and return to the Kolorly home screen">End game</button>`;
 }
 
-function bindPaletteHomeButton(): void {
-  root!.querySelector<HTMLButtonElement>(".home-nav-button")?.addEventListener("click", (event) => {
+function bindEndGameButton(): void {
+  root!.querySelector<HTMLButtonElement>(".end-game-button")?.addEventListener("click", (event) => {
     try {
       // Devvit 0.15 supports switching entry points while already expanded.
       // The Vercel adapter maps this same action back to the browser landing page.
       requestExpandedMode(event, "home", { title: "Kolorly" });
     } catch (error) {
-      console.error("[kolorly] Could not return to the palette screen", error);
-      showToast("Could not open the palette screen. Please try again.");
+      console.error("[kolorly] Could not end the game and return home", error);
+      showToast("Could not return to the home screen. Please try again.");
     }
   });
 }
@@ -327,7 +327,8 @@ function hideHint(): void {
 
 function renderGame(state: GameResponse, init?: InitResponse): void {
   stopTimer();
-  root!.classList.remove("results-mode", "single-state");
+  root!.classList.remove("results-mode", "single-state", "reveal-mode");
+  root!.classList.add("active-game");
   currentGame = state;
   lastResult = null;
   isSubmitting = false;
@@ -359,9 +360,12 @@ function renderGame(state: GameResponse, init?: InitResponse): void {
   try { hintVisible = localStorage.getItem(HINT_KEY) !== "1"; } catch { hintVisible = true; }
 
   root!.innerHTML = `
+    <div class="game-hud" aria-label="Game status">
+      ${gamePillMarkup(state.currentRound)}
+      ${timerMarkup()}
+    </div>
     <header class="round-heading">
       <div class="round-heading-copy"><p class="round-kicker">${state.isArchive ? "ARCHIVE PRACTICE" : `DAILY SWATCH · ${escapeHtml(dateLabel(state.date))}`}</p><h1 id="round-heading" tabindex="-1">${escapeHtml(round.label)}</h1></div>
-      ${gamePillMarkup(state.currentRound)}
     </header>
     <section class="arena" aria-label="Colour comparison. Target colour above, your mix below.">
       <div class="swatch-pane target" style="--swatch:${round.targetHex}" id="target-swatch"><span class="swatch-label">TARGET</span></div>
@@ -382,14 +386,13 @@ function renderGame(state: GameResponse, init?: InitResponse): void {
       <p class="sr-only" id="slider-instructions">Adjust hue, saturation and lightness with the arrow keys or by dragging. Hue ranges from 0 to 360 degrees. Saturation and lightness range from 0 to 100 percent.</p>
       ${mixerControlsMarkup()}
     </section>
-    ${timerMarkup()}
     <footer class="action-footer game-actions">
       <button class="primary-button lock-button" id="lock-button" type="button">Lock in colour</button>
-      ${paletteHomeButtonMarkup()}
+      ${endGameButtonMarkup()}
     </footer>
   `;
   setSkipLink("studio-heading", "Skip to colour controls");
-  bindPaletteHomeButton();
+  bindEndGameButton();
   root!.querySelector<HTMLElement>("#round-heading")?.focus();
   setSliderValues();
   bindMixerModeButtons();
@@ -459,15 +462,19 @@ async function submitGuess(timeout: boolean): Promise<void> {
 
 function renderReveal(result: RoundResult, session: Omit<GameResponse, "ok" | "round">): void {
   stopTimer();
+  root!.classList.remove("active-game", "results-mode", "single-state");
+  root!.classList.add("reveal-mode");
   const nextColor = result.guessHex;
   const crowdDetail = result.crowdCount > 0
     ? `Subreddit average: ${result.crowdAccuracyPct.toFixed(1)}% match · ${result.crowdAvgHex} · ${result.crowdCount} guess${result.crowdCount === 1 ? "" : "es"}`
     : !isStandaloneMode ? "No community guesses yet." : "";
 
   root!.innerHTML = `
+    <div class="game-hud reveal-hud" aria-label="Game progress">
+      ${gamePillMarkup(result.round, true)}
+    </div>
     <header class="round-heading">
       <div class="round-heading-copy"><p class="round-kicker">SWATCH ${result.round} REVEALED</p><h1 id="reveal-heading" tabindex="-1">Your match</h1></div>
-      ${gamePillMarkup(result.round, true)}
     </header>
     <section class="arena revealed" aria-label="Colour reveal. Target colour above, your mix below.">
       <div class="swatch-pane target" style="--swatch:${result.targetHex}">
@@ -492,11 +499,11 @@ function renderReveal(result: RoundResult, session: Omit<GameResponse, "ok" | "r
     </section>
     <footer class="action-footer game-actions">
       <button class="primary-button next-button" id="next-swatch" type="button">${session.status === "COMPLETED" ? "See your results" : "Next swatch"}</button>
-      ${paletteHomeButtonMarkup()}
+      ${endGameButtonMarkup()}
     </footer>
   `;
   setSkipLink("next-swatch", "Skip to continue");
-  bindPaletteHomeButton();
+  bindEndGameButton();
   const advance = () => {
     if (session.status === "COMPLETED") {
       const completeState: GameResponse = { ok: true, ...session, round: null };
@@ -563,7 +570,7 @@ function resultDetail(_state: GameResponse, round: RoundResult): string {
 function renderResult(state: GameResponse): void {
   stopTimer();
   root!.classList.add("results-mode");
-  root!.classList.remove("single-state");
+  root!.classList.remove("single-state", "active-game", "reveal-mode");
   currentGame = state;
   selectedResultRound = state.rounds.length ? state.rounds[state.rounds.length - 1].round : 1;
   const percentage = Number((state.totalScore / 50).toFixed(1));
@@ -628,11 +635,11 @@ function renderResult(state: GameResponse): void {
         </div>
       </details>
       <section class="community-actions" aria-label="Result actions">${actions}</section>
-      <footer class="result-footer">${paletteHomeButtonMarkup()}</footer>
+      <footer class="result-footer">${endGameButtonMarkup()}</footer>
     </section>
   `;
   setSkipLink("result-title", "Skip to results");
-  bindPaletteHomeButton();
+  bindEndGameButton();
 
   root!.querySelector<HTMLElement>("#result-title")?.focus();
   root!.querySelectorAll<HTMLButtonElement>(".review-tile").forEach((button) => {
