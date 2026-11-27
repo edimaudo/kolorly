@@ -605,7 +605,6 @@ function renderResult(state: GameResponse): void {
     <div class="share-action-buttons">
       ${isStandaloneMode ? "" : `<button class="primary-button share-button" id="share-button" type="button" ${state.hasCommented ? "disabled" : ""}>${state.hasCommented ? "Posted to comments ✓" : "Post result to comments"}</button>`}
       <button class="${isStandaloneMode ? "primary-button" : "outline-button"} copy-breakdown-button" id="copy-result" type="button">Copy colour breakdown</button>
-      <button class="return-home-button" type="button" aria-label="Return to the Kolorly home page">Return to home page</button>
     </div>
   `;
 
@@ -633,7 +632,9 @@ function renderResult(state: GameResponse): void {
         <section class="detail-drawer" id="detail-drawer" aria-live="polite">${detailRound ? resultDetail(state, detailRound) : "No swatches to inspect."}</section>
       </section>
       <aside class="result-side">
-        <section class="community-actions" aria-label="Result actions">${actions}</section>
+        <section class="community-actions" aria-label="Share your result">${actions}</section>
+        <section class="result-utilities" aria-label="Home and settings">
+          <button class="return-home-button" type="button" aria-label="Return to the Kolorly home page">Return to home page</button>
         <details class="settings-section">
           <summary>Settings</summary>
           <div class="settings-section-body">
@@ -653,6 +654,7 @@ function renderResult(state: GameResponse): void {
             ${flairButtons ? `<details class="scoring-explainer flair-settings"><summary>Unlocked flair</summary><div class="scoring-explainer-body flair-actions" aria-label="Unlocked flair">${flairButtons}</div></details>` : ""}
           </div>
         </details>
+        </section>
       </aside>
     </section>
   `;

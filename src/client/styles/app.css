@@ -1539,3 +1539,65 @@ body.game-page { -webkit-tap-highlight-color: transparent; }
   .score-points-total { font-size: 11px; line-height: 1.1; }
 }
 .standalone-site .result-shell { gap: clamp(5px, .9dvh, 8px); }
+
+/* Results actions: sharing is independent from navigation and settings. */
+.result-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.community-actions {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.result-utilities {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.result-utilities > .return-home-button {
+  min-height: 42px;
+  height: auto;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.result-utilities > .return-home-button:hover {
+  background: var(--surface-raised);
+}
+.result-utilities > .settings-section {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.result-utilities > .settings-section > summary {
+  min-height: 40px;
+  justify-content: center;
+  padding: 8px 14px;
+  text-align: center;
+}
+.result-utilities > .settings-section > summary::-webkit-details-marker {
+  display: none;
+}
+.result-utilities > .settings-section > summary::marker {
+  content: "";
+}
+.result-utilities > .settings-section > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: 9px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.result-utilities > .settings-section[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
