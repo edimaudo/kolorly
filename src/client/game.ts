@@ -574,10 +574,10 @@ function renderResult(state: GameResponse): void {
   currentGame = state;
   selectedResultRound = state.rounds.length ? state.rounds[state.rounds.length - 1].round : 1;
   const percentage = Number((state.totalScore / 50).toFixed(1));
-  const title = state.isArchive ? "Practice complete" : "Today's palette, decoded.";
+  const title = state.isArchive ? "Practice complete" : "Today's palette, decoded";
   const percentile = state.isArchive ? "Archive practice" : state.percentile === null ? "Percentile pending" : `Top ${state.percentile}%`;
   const playerText = state.isArchive ? "" : state.playerCount > 0 ? `of ${state.playerCount.toLocaleString("en-CA")} players` : "of today's players";
-  const statItems = [`<span><strong>${percentage}%</strong> accuracy</span>`];
+  const statItems: string[] = [];
   if (!isStandaloneMode && !state.isArchive) {
     statItems.push(`<span><strong>${escapeHtml(percentile)}</strong> ${escapeHtml(playerText)}</span>`);
     statItems.push(`<span><strong>${state.streak}-day streak</strong> ✦</span>`);
@@ -614,8 +614,17 @@ function renderResult(state: GameResponse): void {
       <header class="result-topline"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>kolorly</span></div><span class="issue-badge">#${String(state.issueNumber).padStart(3, "0")} · ${escapeHtml(dateLabel(state.date))}</span></header>
       <section class="result-hero" aria-labelledby="result-title">
         <h1 id="result-title" tabindex="-1">${title}</h1>
-        <div class="score-line"><strong class="score-total">${percentage.toFixed(1)}%</strong><span class="score-denom">accuracy</span><span class="score-points">${state.totalScore.toLocaleString("en-CA")} points earned</span></div>
-        <div class="result-stats">${statItems.join("")}</div>
+        <div class="score-line" aria-label="Final score and accuracy">
+          <div class="score-metric score-points-metric">
+            <div class="score-value-line"><strong class="score-points-value">${state.totalScore.toLocaleString("en-CA")}</strong><span class="score-points-total">/ 5,000</span></div>
+            <span class="score-label">points earned</span>
+          </div>
+          <div class="score-metric score-accuracy-metric">
+            <div class="score-value-line"><strong class="score-accuracy-value">${percentage.toFixed(1)}%</strong></div>
+            <span class="score-label">accuracy</span>
+          </div>
+        </div>
+        ${statItems.length ? `<div class="result-stats">${statItems.join("")}</div>` : ""}
       </section>
       ${state.isArchive ? '<div class="practice-label">ARCHIVE PRACTICE · DOES NOT AFFECT STREAKS OR LEADERBOARDS</div>' : ""}
       <section class="result-review" aria-label="Your swatch results">
@@ -638,7 +647,7 @@ function renderResult(state: GameResponse): void {
                   <li>It converts that difference into game accuracy: <code>clamp(100 − (ΔE₀₀ × 2.2), 0, 100)</code>.</li>
                   <li>Round points are <code>round(accuracy × 10)</code>, up to 1,000 points per swatch.</li>
                 </ol>
-                <p class="scoring-note">The 2.2 multiplier is Kolorly's game-scoring scale, not part of the CIEDE2000 standard. Each swatch can earn up to 1,000 points. The result is presented primarily as percentage accuracy; points are supporting feedback.</p>
+                <p class="scoring-note">The 2.2 multiplier is Kolorly's game-scoring scale, not part of the CIEDE2000 standard. Each of the five swatches can earn up to 1,000 points, for a maximum score of 5,000. Points are your game score; accuracy expresses that score as a percentage.</p>
               </div>
             </details>
           </div>
