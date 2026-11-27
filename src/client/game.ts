@@ -189,24 +189,43 @@ function setSliderValues(): void {
   updateSliderReadouts();
 }
 
-function mixerControlsMarkup(): string {
+function mixerControlsMarkup(locked = false): string {
+  const disabled = locked ? " disabled" : "";
   if (mixerMode === "sliders") {
     return `
-      <div class="slider-list" id="mixer-controls">
-        <div class="slider-control"><label for="hue-slider">Hue</label><input id="hue-slider" type="range" min="0" max="360" step="1" value="180" aria-describedby="slider-instructions" /><output id="hue-value" for="hue-slider"></output></div>
-        <div class="slider-control"><label for="saturation-slider">Saturation</label><input id="saturation-slider" type="range" min="0" max="100" step="1" value="50" aria-describedby="slider-instructions" /><output id="saturation-value" for="saturation-slider"></output></div>
-        <div class="slider-control"><label for="lightness-slider">Lightness</label><input id="lightness-slider" type="range" min="0" max="100" step="1" value="50" aria-describedby="slider-instructions" /><output id="lightness-value" for="lightness-slider"></output></div>
+      <div class="slider-list mixer-controls" id="mixer-controls">
+        <div class="slider-control"><label for="hue-slider">Hue</label><input id="hue-slider" type="range" min="0" max="360" step="1" value="180" aria-describedby="slider-instructions"${disabled} /><output id="hue-value" for="hue-slider"></output></div>
+        <div class="slider-control"><label for="saturation-slider">Saturation</label><input id="saturation-slider" type="range" min="0" max="100" step="1" value="50" aria-describedby="slider-instructions"${disabled} /><output id="saturation-value" for="saturation-slider"></output></div>
+        <div class="slider-control"><label for="lightness-slider">Lightness</label><input id="lightness-slider" type="range" min="0" max="100" step="1" value="50" aria-describedby="slider-instructions"${disabled} /><output id="lightness-value" for="lightness-slider"></output></div>
       </div>`;
   }
 
   return `
-    <div class="palette-mixer" id="mixer-controls">
-      <div class="palette-square" id="sl-palette" role="group" aria-roledescription="two-axis colour picker" tabindex="0" aria-label="Colour palette. Use left and right arrows to change hue, and up and down arrows to change lightness. Saturation is fixed at 100 percent in this mode." aria-describedby="palette-announcement">
+    <div class="palette-mixer mixer-controls" id="mixer-controls">
+      <div class="palette-square${locked ? " is-disabled" : ""}" id="sl-palette" role="group" aria-roledescription="two-axis colour picker" tabindex="${locked ? "-1" : "0"}" aria-disabled="${locked ? "true" : "false"}" aria-label="Colour palette. Use left and right arrows to change hue, and up and down arrows to change lightness. Saturation is fixed at 100 percent in this mode." aria-describedby="palette-announcement">
         <canvas class="palette-spectrum" width="300" height="300" aria-hidden="true"></canvas>
         <span class="palette-marker" aria-hidden="true"></span>
       </div>
       <output class="sr-only" id="palette-announcement" aria-live="polite" aria-atomic="true"></output>
     </div>`;
+}
+
+function studioMarkup(locked = false): string {
+  return `
+    <section class="studio${locked ? " is-locked" : ""}" aria-labelledby="studio-heading"${locked ? ' aria-disabled="true"' : ""}>
+      <div class="studio-top">
+        <h2 class="studio-title" id="studio-heading" tabindex="-1">Studio mixer</h2>
+        <div class="studio-tools">
+          <div class="mixer-mode-switch" role="group" aria-label="Choose colour controls">
+            <button class="mixer-mode-button" type="button" data-mixer-mode="palette" aria-pressed="${mixerMode === "palette"}"${locked ? " disabled" : ""}>Palette</button>
+            <button class="mixer-mode-button" type="button" data-mixer-mode="sliders" aria-pressed="${mixerMode === "sliders"}"${locked ? " disabled" : ""}>Sliders</button>
+          </div>
+        </div>
+      </div>
+      <div class="hint-slot">${!locked && hintVisible ? `<span class="hint-pill" id="hint-pill">${mixerMode === "palette" ? "Choose a colour" : "Drag sliders to match"}</span>` : ""}</div>
+      <p class="sr-only" id="slider-instructions">Adjust hue, saturation and lightness with the arrow keys or by dragging. Hue ranges from 0 to 360 degrees. Saturation and lightness range from 0 to 100 percent.</p>
+      <div class="mixer-stage">${mixerControlsMarkup(locked)}</div>
+    </section>`;
 }
 
 function announcePaletteValue(): void {
@@ -327,6 +346,7 @@ function hideHint(): void {
 
 function renderGame(state: GameResponse, init?: InitResponse): void {
   stopTimer();
+  document.body.classList.remove("results-page");
   root!.classList.remove("results-mode", "single-state", "reveal-mode");
   root!.classList.add("active-game");
   currentGame = state;
@@ -372,20 +392,7 @@ function renderGame(state: GameResponse, init?: InitResponse): void {
       <div class="swatch-divider" aria-hidden="true"></div>
       <div class="swatch-pane yours" style="--swatch:${currentGuess}" id="your-swatch"><span class="swatch-label">YOUR MIX</span></div>
     </section>
-    <section class="studio" aria-labelledby="studio-heading">
-      <div class="studio-top">
-        <h2 class="studio-title" id="studio-heading" tabindex="-1">Studio mixer</h2>
-        <div class="studio-tools">
-          <div class="mixer-mode-switch" role="group" aria-label="Choose colour controls">
-            <button class="mixer-mode-button" type="button" data-mixer-mode="palette" aria-pressed="${mixerMode === "palette"}">Palette</button>
-            <button class="mixer-mode-button" type="button" data-mixer-mode="sliders" aria-pressed="${mixerMode === "sliders"}">Sliders</button>
-          </div>
-        </div>
-      </div>
-      ${hintVisible ? `<span class="hint-pill" id="hint-pill">${mixerMode === "palette" ? "Choose a colour" : "Drag sliders to match"}</span>` : ""}
-      <p class="sr-only" id="slider-instructions">Adjust hue, saturation and lightness with the arrow keys or by dragging. Hue ranges from 0 to 360 degrees. Saturation and lightness range from 0 to 100 percent.</p>
-      ${mixerControlsMarkup()}
-    </section>
+    ${studioMarkup(false)}
     <footer class="action-footer game-actions">
       <button class="primary-button lock-button" id="lock-button" type="button">Lock in colour</button>
       ${endGameButtonMarkup()}
@@ -462,20 +469,19 @@ async function submitGuess(timeout: boolean): Promise<void> {
 
 function renderReveal(result: RoundResult, session: Omit<GameResponse, "ok" | "round">): void {
   stopTimer();
+  document.body.classList.remove("results-page");
+  isSubmitting = false;
   root!.classList.remove("active-game", "results-mode", "single-state");
   root!.classList.add("reveal-mode");
   const nextColor = result.guessHex;
-  const crowdDetail = result.crowdCount > 0
-    ? `Subreddit average: ${result.crowdAccuracyPct.toFixed(1)}% match · ${result.crowdAvgHex} · ${result.crowdCount} guess${result.crowdCount === 1 ? "" : "es"}`
-    : !isStandaloneMode ? "No community guesses yet." : "";
 
   root!.innerHTML = `
-    <div class="game-hud reveal-hud" aria-label="Game progress">
-      ${gamePillMarkup(result.round, true)}
-    </div>
     <header class="round-heading">
       <div class="round-heading-copy"><p class="round-kicker">SWATCH ${result.round} REVEALED</p><h1 id="reveal-heading" tabindex="-1">Your match</h1></div>
     </header>
+    <div class="game-hud reveal-hud" aria-label="Game progress">
+      ${gamePillMarkup(result.round, true)}
+    </div>
     <section class="arena revealed" aria-label="Colour reveal. Target colour above, your mix below.">
       <div class="swatch-pane target" style="--swatch:${result.targetHex}">
         <span class="swatch-label">TARGET</span>
@@ -489,32 +495,25 @@ function renderReveal(result: RoundResult, session: Omit<GameResponse, "ok" | "r
         <strong>${result.accuracyPct.toFixed(1)}% match</strong><span>+${result.roundScore.toLocaleString("en-CA")} pts</span>
       </div>
     </section>
-    <section class="reveal-summary" aria-label="Round result details">
-      <div class="reveal-summary-main">
-        ${result.timedOut ? '<p class="reveal-meta"><strong>Time expired.</strong> This round received 0 points.</p>' : ""}
-        ${crowdDetail ? `<p class="reveal-meta">${escapeHtml(crowdDetail)}</p>` : ""}
-        ${result.triviaTitle ? `<p class="reveal-meta"><strong>${escapeHtml(result.triviaTitle)}</strong>${result.triviaNote ? ` · ${escapeHtml(result.triviaNote)}` : ""}</p>` : ""}
-      </div>
-      <p class="reveal-prompt">Review your match, then continue when you're ready.</p>
-    </section>
+    ${studioMarkup(true)}
     <footer class="action-footer game-actions">
       <button class="primary-button next-button" id="next-swatch" type="button">${session.status === "COMPLETED" ? "See your results" : "Next swatch"}</button>
       ${endGameButtonMarkup()}
     </footer>
   `;
   setSkipLink("next-swatch", "Skip to continue");
+  setSliderValues();
   bindEndGameButton();
-  const advance = () => {
+  root!.querySelector<HTMLElement>("#reveal-heading")?.focus();
+  root!.querySelector<HTMLButtonElement>("#next-swatch")?.addEventListener("click", () => {
     if (session.status === "COMPLETED") {
       const completeState: GameResponse = { ok: true, ...session, round: null };
       renderResult(completeState);
       return;
     }
     void beginRound();
-  };
-  root!.querySelector<HTMLElement>("#reveal-heading")?.focus();
-  root!.querySelector<HTMLButtonElement>("#next-swatch")?.addEventListener("click", advance);
-  // Round reveal remains on screen until the player chooses to continue.
+  });
+  // The round reveal remains visible until the player chooses to continue.
   if (session.status === "COMPLETED") void endJourney(session.totalScore);
 }
 
@@ -569,6 +568,7 @@ function resultDetail(_state: GameResponse, round: RoundResult): string {
 
 function renderResult(state: GameResponse): void {
   stopTimer();
+  document.body.classList.add("results-page");
   root!.classList.add("results-mode");
   root!.classList.remove("single-state", "active-game", "reveal-mode");
   currentGame = state;
@@ -601,12 +601,12 @@ function renderResult(state: GameResponse): void {
     return `<button class="outline-button ${equipped ? "equipped" : ""}" type="button" data-flair="${escapeHtml(flair)}" ${equipped ? "disabled" : ""}>${equipped ? `✓ ${escapeHtml(flair)} equipped` : `Equip “${escapeHtml(flair)}”`}</button>`;
   }).join("") : "";
   const actions = `
-    <div class="share-heading"><h2>Share your result</h2><p>Copied results include the exact target, your mix, community colour (when available), and points for each swatch.</p></div>
+    <div class="share-heading"><h2>Share your result</h2></div>
     <div class="share-action-buttons">
       ${isStandaloneMode ? "" : `<button class="primary-button share-button" id="share-button" type="button" ${state.hasCommented ? "disabled" : ""}>${state.hasCommented ? "Posted to comments ✓" : "Post result to comments"}</button>`}
       <button class="${isStandaloneMode ? "primary-button" : "outline-button"} copy-breakdown-button" id="copy-result" type="button">Copy colour breakdown</button>
+      <button class="return-home-button" type="button" aria-label="Return to the Kolorly home page">Return to home page</button>
     </div>
-    ${flairButtons ? `<div class="flair-actions" aria-label="Unlocked flair">${flairButtons}</div>` : ""}
   `;
 
   root!.innerHTML = `
@@ -650,9 +650,9 @@ function renderResult(state: GameResponse): void {
                 <p class="scoring-note">The 2.2 multiplier is Kolorly's game-scoring scale, not part of the CIEDE2000 standard. Each of the five swatches can earn up to 1,000 points, for a maximum score of 5,000. Points are your game score; accuracy expresses that score as a percentage.</p>
               </div>
             </details>
+            ${flairButtons ? `<details class="scoring-explainer flair-settings"><summary>Unlocked flair</summary><div class="scoring-explainer-body flair-actions" aria-label="Unlocked flair">${flairButtons}</div></details>` : ""}
           </div>
         </details>
-        <button class="return-home-button" type="button" aria-label="Return to the Kolorly home page">Return to home page</button>
       </aside>
     </section>
   `;

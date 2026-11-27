@@ -1265,3 +1265,277 @@ body.game-page { -webkit-tap-highlight-color: transparent; }
   .score-points-total { font-size: 14px; }
   .score-accuracy-value { font-size: 27px; }
 }
+
+/* Keep Palette and Sliders in one fixed-size mixer stage. */
+.studio {
+  gap: 7px;
+  padding: 10px 14px 12px;
+}
+.studio-top {
+  min-height: 30px;
+  height: 30px;
+}
+.studio-title { font-size: 15px; }
+.hint-slot {
+  min-height: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+}
+.hint-slot:empty { visibility: hidden; }
+.hint-pill { min-height: 22px; padding: 2px 8px; font-size: 11px; }
+.mixer-stage {
+  width: 100%;
+  height: clamp(168px, 26dvh, 188px);
+  min-height: 168px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.mixer-controls { width: 100%; height: 100%; min-height: 0; }
+.slider-list.mixer-controls {
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 0;
+}
+.slider-list.mixer-controls .slider-control {
+  min-height: 0;
+  height: 100%;
+}
+.slider-list.mixer-controls .slider-control input[type="range"] {
+  height: 100%;
+  min-height: 44px;
+}
+.palette-mixer.mixer-controls {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  padding: 0;
+}
+.palette-mixer .palette-square {
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: 1;
+}
+.studio.is-locked { background: var(--frame); }
+.studio.is-locked .mixer-stage {
+  filter: grayscale(1);
+  opacity: .48;
+  pointer-events: none;
+}
+.studio.is-locked .studio-tools { opacity: .55; }
+.studio.is-locked .mixer-mode-button { cursor: not-allowed; }
+.palette-square.is-disabled { cursor: not-allowed; }
+
+/* Results are a vertical sequence: score, swatches, actions, then settings. */
+.game-shell.results-mode {
+  display: block;
+  width: min(100%, 640px);
+  height: auto;
+  min-height: 100dvh;
+}
+.result-shell {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 0 0 8px;
+}
+.result-topline { min-height: 36px; }
+.result-topline .brand-lockup { font-size: 17px; }
+.result-topline .brand-mark { width: 17px; height: 17px; }
+.result-hero {
+  padding: 12px 16px 10px;
+  border-radius: 14px;
+}
+.result-hero h1 {
+  max-width: 100%;
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -.01em;
+}
+.score-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: 100%;
+  gap: 0;
+  align-items: stretch;
+  margin-top: 7px;
+}
+.score-metric {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 10px 9px;
+  text-align: center;
+}
+.score-points-metric { border-right: 1px solid var(--line); }
+.score-value-line { justify-content: center; gap: 6px; }
+.score-points-value {
+  font-size: clamp(48px, 8vw, 60px);
+  line-height: .95;
+}
+.score-points-total { font-size: 14px; }
+.score-accuracy-value {
+  font-size: clamp(42px, 7vw, 54px);
+  line-height: .95;
+}
+.score-label { font-size: 12px; }
+.result-stats {
+  justify-content: center;
+  gap: 4px 16px;
+  margin-top: 4px;
+  font-size: 11px;
+}
+.practice-label { padding: 6px 9px; font-size: 11px; }
+.result-review {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  padding: 9px 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.result-section-title { align-items: center; }
+.result-section-title h2 { font-size: 15px; }
+.result-section-title span { font-size: 11px; }
+.review-strip { gap: 6px; }
+.review-tile {
+  min-height: 60px;
+  padding: 5px 4px;
+  gap: 4px;
+  border-radius: 9px;
+  text-align: center;
+}
+.review-swatches { height: 28px; border-radius: 6px; }
+.review-tile small { font-size: 11px; line-height: 1.15; }
+.detail-drawer {
+  min-height: 0;
+  padding: 7px 9px;
+  gap: 5px;
+  border-radius: 9px;
+}
+.detail-heading { align-items: center; gap: 8px; }
+.detail-heading strong { font-size: 12px; }
+.detail-heading span { font-size: 12px; }
+.detail-values { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.detail-value { gap: 1px; }
+.detail-value span { font-size: 10px; }
+.detail-value strong { font-size: 11px; }
+.detail-colour-chip { width: 14px; height: 14px; flex-basis: 14px; }
+.trivia-note { font-size: 11px; line-height: 1.3; }
+.result-side {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.community-actions {
+  display: grid;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 14px;
+}
+.share-heading h2 { font-size: 14px; }
+.share-action-buttons {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.share-action-buttons .primary-button,
+.share-action-buttons .outline-button,
+.share-action-buttons .return-home-button {
+  min-height: 40px;
+  height: 40px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.settings-section { border-radius: 12px; }
+.settings-section > summary {
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.settings-section-body { padding: 0 10px 10px; }
+.settings-section .scoring-explainer summary {
+  min-height: 38px;
+  font-size: 12px;
+}
+.settings-section .scoring-explainer-body { font-size: 12px; }
+.settings-section .scoring-explainer-body p,
+.settings-section .scoring-explainer-body ol { margin-block: 6px; }
+.flair-actions { padding-top: 8px; }
+.flair-actions .outline-button { min-height: 40px; }
+
+/* Common devices fit the complete result composition without vertical scrolling. */
+@media (min-height: 700px) {
+  body.game-page.results-page {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .game-shell.results-mode {
+    height: 100dvh;
+    min-height: 0;
+    max-height: 100dvh;
+    overflow: hidden;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .result-shell {
+    height: 100%;
+    max-height: 100%;
+    overflow: hidden;
+    gap: clamp(5px, .9dvh, 8px);
+    padding-bottom: 0;
+  }
+  .result-review { min-height: 0; }
+  .detail-drawer { min-height: 0; }
+}
+@media (max-height: 699px) {
+  body.game-page.results-page { height: auto; min-height: 100dvh; overflow-y: auto; }
+  .game-shell.results-mode { height: auto; min-height: 100dvh; max-height: none; overflow: visible; }
+  .result-shell { height: auto; max-height: none; overflow: visible; }
+}
+@media (max-width: 460px) {
+  .studio { padding-inline: 11px; }
+  .mixer-stage { height: clamp(168px, 24dvh, 188px); }
+  .result-shell { gap: 7px; }
+  .result-hero { padding: 10px 11px 8px; }
+  .score-metric { padding-inline: 5px; }
+  .score-points-value { font-size: clamp(42px, 13vw, 54px); }
+  .score-points-total { font-size: 12px; }
+  .score-accuracy-value { font-size: clamp(38px, 11vw, 48px); }
+  .result-review { padding: 8px; gap: 6px; }
+  .result-section-title span { max-width: 44%; text-align: right; }
+  .review-strip { gap: 4px; }
+  .review-tile { min-height: 54px; padding: 4px 2px; }
+  .review-swatches { height: 25px; }
+  .review-tile small { font-size: 10px; }
+  .detail-drawer { padding: 6px 7px; }
+  .detail-values { gap: 4px; }
+  .detail-value strong { font-size: 10px; }
+  .detail-colour-chip { width: 12px; height: 12px; flex-basis: 12px; }
+  .community-actions { padding: 8px; }
+  .settings-section > summary { min-height: 38px; }
+}
+@media (max-width: 360px) {
+  .score-points-metric .score-value-line {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+  .score-points-total { font-size: 11px; line-height: 1.1; }
+}
+.standalone-site .result-shell { gap: clamp(5px, .9dvh, 8px); }
