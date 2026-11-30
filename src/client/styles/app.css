@@ -1601,3 +1601,105 @@ body.game-page { -webkit-tap-highlight-color: transparent; }
 .result-utilities > .settings-section[open] > summary::after {
   transform: translateY(2px) rotate(225deg);
 }
+
+
+/* Results utilities: render both navigation and Settings as unmistakable buttons. */
+.result-utilities {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+.result-utilities > .return-home-button {
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.2;
+  box-shadow: 0 1px 0 rgb(0 0 0 / .12);
+  cursor: pointer;
+}
+.result-utilities > .return-home-button:hover {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+.result-utilities > .return-home-button:focus-visible,
+.result-utilities > .settings-section > summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.result-utilities > .settings-section {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+.result-utilities > .settings-section > summary {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 44px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  list-style: none;
+  box-shadow: 0 1px 0 rgb(0 0 0 / .12);
+}
+.result-utilities > .settings-section > summary:hover {
+  background: var(--surface-raised);
+  border-color: var(--accent);
+}
+.result-utilities > .settings-section > summary::-webkit-details-marker { display: none; }
+.result-utilities > .settings-section > summary::marker { content: ""; }
+.result-utilities > .settings-section > summary::after {
+  content: "";
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-70%) rotate(45deg);
+  transition: transform .16s ease;
+}
+.result-utilities > .settings-section[open] > summary {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.result-utilities > .settings-section[open] > summary::after {
+  transform: translateY(-25%) rotate(225deg);
+}
+.result-utilities > .settings-section > .settings-section-body {
+  margin-top: -1px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--surface);
+}
+@media (max-width: 460px) {
+  .result-utilities { gap: 8px; }
+  .result-utilities > .return-home-button,
+  .result-utilities > .settings-section > summary { min-height: 48px; font-size: 14px; }
+}

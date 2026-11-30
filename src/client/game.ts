@@ -636,7 +636,7 @@ function renderResult(state: GameResponse): void {
         <section class="result-utilities" aria-label="Home and settings">
           <button class="return-home-button" type="button" aria-label="Return to the Kolorly home page">Return to home page</button>
         <details class="settings-section">
-          <summary>Settings</summary>
+          <summary><span>Settings</span></summary>
           <div class="settings-section-body">
             <details class="scoring-explainer">
               <summary>How scoring works</summary>
