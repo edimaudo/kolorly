@@ -3,6 +3,7 @@ import { createTelemetryRouter } from "@devvit/analytics/server/reddit";
 import { context, redis, reddit, settings } from "@devvit/web/server";
 import { averageLab, colourAccuracy, hexToLab, labToHex } from "../shared/colors";
 import { formatShareText } from "../shared/shareText";
+import { appendAchievementFlair } from "../shared/userFlair";
 import type {
   ApiError,
   CrowdAggregate,
@@ -458,7 +459,7 @@ async function postDailyPuzzle(): Promise<{ created: boolean; postId?: string; i
       title: `Kolorly #${String(issueNumber).padStart(3, "0")} — Today's Palette`,
       entry: "default",
       postData: { date, issueNumber, schemaVersion: 1 },
-      textFallback: "A five-round daily colour-mixing challenge. Open this post to play Kolorly.",
+      textFallback: { text: "A five-round daily colour-mixing challenge. Open this post to play Kolorly." },
     });
     await redis.set(postKey, post.id);
     return { created: true, postId: post.id, issueNumber, date };
@@ -566,12 +567,38 @@ app.post("/api/flair", async (c) => {
       return c.json<ApiError>({ ok: false, error: "That flair has not been unlocked on this account." }, 403);
     }
 
+    const subreddit = await reddit.getCurrentSubreddit();
+    if (!subreddit.userFlairsEnabled) {
+      return c.json<ApiError>({ ok: false, error: "User flairs are disabled in this subreddit." }, 409);
+    }
+
+    // setUserFlair replaces the whole flair. Read the current value first and
+    // carry its text and CSS class forward so Kolorly does not erase a member's
+    // existing community identity.
+    const currentFlairs = await subreddit.getUserFlair({ usernames: [game.identity.username] });
+    const existingFlair = currentFlairs.users.find(
+      (item) => item.user?.toLowerCase() === game.identity.username.toLowerCase(),
+    );
+    const nextFlairText = appendAchievementFlair(existingFlair?.flairText, flair);
+
+    // Refuse the change rather than truncating somebody else's existing flair.
+    if (nextFlairText === null) {
+      return c.json<ApiError>({
+        ok: false,
+        error: "Your existing subreddit flair is too long to add a Kolorly achievement without removing part of it. Please ask a moderator to shorten it first.",
+      }, 409);
+    }
+
     await reddit.setUserFlair({
       subredditName: game.identity.subredditName,
       username: game.identity.username,
-      text: flair,
-      backgroundColor: FLAIR_PRESENTATION[flair].backgroundColor,
-      textColor: FLAIR_PRESENTATION[flair].textColor,
+      text: nextFlairText,
+      ...(existingFlair?.flairCssClass
+        ? { cssClass: existingFlair.flairCssClass }
+        : {
+            backgroundColor: FLAIR_PRESENTATION[flair].backgroundColor,
+            textColor: FLAIR_PRESENTATION[flair].textColor,
+          }),
     });
     profile.equippedFlairs = [...new Set([...profile.equippedFlairs, flair])];
     session.equippedFlairs = profile.equippedFlairs;

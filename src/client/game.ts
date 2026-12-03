@@ -725,8 +725,8 @@ async function boot(): Promise<void> {
     currentInit = await api.init();
     const state = await api.startRound();
     currentGame = state;
-    markAppReady();
     renderGame(state, currentInit);
+    void markAppReady();
   } catch (error) {
     root!.classList.add("single-state");
     root!.innerHTML = `<section class="error-state" role="alert"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>kolorly</span></div><h2>Kolorly couldn't load.</h2><p>${escapeHtml(error instanceof Error ? error.message : "Please reload this post and try again.")}</p><button class="primary-button" id="retry-app" type="button">Try again</button></section>`;

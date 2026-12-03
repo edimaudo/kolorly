@@ -78,7 +78,7 @@ async function boot(): Promise<void> {
   try {
     const data = await api.init();
     render(data);
-    markAppReady();
+    void markAppReady();
   } catch (error) {
     root!.innerHTML = `<section class="inline-error-card"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>kolorly</span></div><h2>Today's palette is taking a breather.</h2><p>${escapeHtml(error instanceof Error ? error.message : "Please reload the post and try again.")}</p><button class="secondary-button" id="retry">Try again</button></section>`;
     root!.querySelector<HTMLButtonElement>("#retry")?.addEventListener("click", () => void boot());

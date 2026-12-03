@@ -222,14 +222,97 @@ npx devvit install r/YOUR_SUBREDDIT
 
 The account running the command must have moderator permissions in that subreddit.
 
-## 8. Updating the app after launch
+## 8. GitHub Actions deployment (recommended)
+
+Routine Devvit test deployments can run from GitHub Actions. You do not need to build or upload the app from your computer.
+
+### 8.1 Add the workflows
+
+At the GitHub repository root, add these workflow files:
+
+- `.github/workflows/devvit-test-deploy.yml`
+- `.github/workflows/devvit-public-publish.yml`
+
+The project must remain in the `kolorly/` directory because both workflows use `working-directory: ./kolorly`.
+
+### 8.2 Configure GitHub secrets and variables
+
+Open **Repository → Settings → Secrets and variables → Actions**.
+
+Create this repository secret:
+
+| Name | Value |
+|---|---|
+| `DEVVIT_AUTH_TOKEN` | Your Devvit CLI authentication token |
+
+Create this repository variable:
+
+| Name | Value |
+|---|---|
+| `DEVVIT_TEST_SUBREDDIT` | Test subreddit name without the `r/` prefix |
+
+To obtain the token, sign in to Devvit once in a GitHub Codespace and read the token file there:
+
+```bash
+cd kolorly
+npx devvit login --copy-paste
+cat ~/.devvit/token
+```
+
+Copy the token directly into the GitHub secret. Do not add it to the repository, source files, or workflow YAML.
+
+### 8.3 Deploy each test change
+
+The test workflow runs automatically when a commit is pushed to `main` and changes files under `kolorly/`. It can also be started manually:
+
+1. Open the repository's **Actions** tab.
+2. Select **Build and deploy Kolorly test version to Devvit**.
+3. Select **Run workflow** and choose `main`.
+
+The workflow installs the pinned direct dependencies, runs TypeScript checking and automated tests, builds the Devvit bundle, uploads a private version, and installs that version in the configured test subreddit.
+
+The test subreddit must be moderated by the Reddit account associated with `DEVVIT_AUTH_TOKEN`. Review the workflow run log if any validation, upload, or installation step fails.
+
+### 8.4 Configure the daily puzzle secret once
+
+After the first successful installation, set the app-global `puzzleSalt` in Devvit. Use a GitHub Codespace for this one-time configuration:
+
+```bash
+cd kolorly
+npx devvit login --copy-paste
+npx devvit settings set puzzleSalt
+```
+
+Generate the value with `openssl rand -hex 32` in the Codespace, paste it when prompted, and keep it private. Use the same app-global secret for all subreddit installations; do not rotate it after daily puzzles have been generated.
+
+### 8.5 Submit a public release
+
+After the test installation has been verified:
+
+1. Open **Actions** in GitHub.
+2. Select **Submit Kolorly for public Devvit review**.
+3. Select **Run workflow**.
+
+The public workflow reruns type-checking, tests and the Devvit build, then submits the app for Reddit review. This is a deliberate manual action; pushing to `main` does not submit a public release. Reddit approval is still required before users can install the public listing.
+
+After approval, install or update the production subreddit through the Devvit Developer Platform or the CLI:
+
+```bash
+npx devvit install r/YOUR_SUBREDDIT
+```
+
+### 8.6 Lockfile note
+
+The source package pins its direct dependencies to compatible versions, including Devvit `0.15.6` and Vite `7.3.5`. It does not yet include a generated `package-lock.json`; GitHub Actions therefore uses `npm install` to resolve the transitive dependency tree on each run. For fully reproducible builds, generate and commit the npm lockfile from the project's Node 24 environment before treating the workflow as release-final.
+
+## 9. Updating the app after launch
 
 1. Make changes in the same GitHub repository.
-2. Push the changes so Vercel can create a new test-build deployment.
-3. Run the Devvit checks and `npm run deploy` in Codespaces.
-4. Run `npx devvit playtest` again to verify the new build in the test subreddit.
-5. Submit the updated version with `npx devvit publish --public` when it is ready for review.
-6. After approval, update the target subreddit installation as required by the Devvit release flow.
+2. Commit and push to `main`.
+3. GitHub Actions runs the test deployment automatically.
+4. Verify the installed build in the test subreddit and inspect the workflow logs.
+5. Manually run **Submit Kolorly for public Devvit review** when a public release is ready.
+6. After Reddit approval, update the production subreddit installation.
 
 ## Useful commands
 

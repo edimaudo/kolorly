@@ -18,15 +18,15 @@
     "launch": "npm run deploy && devvit publish"
   },
   "dependencies": {
-    "@devvit/analytics": "latest",
-    "@devvit/web": "latest",
-    "hono": "latest"
+    "@devvit/analytics": "0.15.6",
+    "@devvit/web": "0.15.6",
+    "hono": "4.13.23"
   },
   "devDependencies": {
-    "@devvit/start": "latest",
-    "@types/node": "latest",
-    "devvit": "latest",
-    "typescript": "latest",
-    "vite": "latest"
+    "@devvit/start": "0.15.6",
+    "@types/node": "24.19.4",
+    "devvit": "0.15.6",
+    "typescript": "5.9.3",
+    "vite": "7.3.5"
   }
 }

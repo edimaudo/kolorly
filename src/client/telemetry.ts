@@ -1,9 +1,5 @@
 import { telemetry } from "@devvit/analytics/client/reddit";
 
-interface ReadyTelemetry {
-  appReady?: () => Promise<unknown> | unknown;
-}
-
 interface EventReceipt {
   receipt?: { status?: string; message?: string };
 }
@@ -18,14 +14,12 @@ function reportReceipt(eventName: string, result: unknown): void {
   console.warn(`[kolorly] ${eventName}: ${receipt.status ?? "unknown receipt"} — ${receipt.message ?? "No receipt message."}`);
 }
 
-export function markAppReady(): void {
-  // App.Ready is part of the Journeys event map. Keep this guarded because
-  // some SDK builds expose the event while others do not expose a helper yet.
-  const api = telemetry as unknown as ReadyTelemetry;
-  if (typeof api.appReady === "function") {
-    void Promise.resolve(api.appReady())
-      .then((result) => reportReceipt("App.Ready", result))
-      .catch((error) => console.debug("[kolorly] App.Ready was not recorded", error));
+export async function markAppReady(): Promise<void> {
+  try {
+    const result = await telemetry.appReady();
+    reportReceipt("App.Ready", result);
+  } catch (error) {
+    console.debug("[kolorly] App.Ready was not recorded", error);
   }
 }
 
