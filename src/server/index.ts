@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { createTelemetryRouter } from "@devvit/analytics/server/reddit";
-import { context, redis, reddit, settings } from "@devvit/web/server";
+import { context, createServer, getServerPort, redis, reddit, settings } from "@devvit/web/server";
 import { averageLab, colourAccuracy, hexToLab, labToHex } from "../shared/colors";
 import { formatShareText } from "../shared/shareText";
 import { appendAchievementFlair } from "../shared/userFlair";
@@ -429,7 +429,7 @@ async function submitRound(game: GameContext, submittedHex: string, expectedRoun
   throw new Error("Your round was updated somewhere else. Refresh the game to continue.");
 }
 
-async function postDailyPuzzle(): Promise<{ created: boolean; postId?: string; issueNumber: number; date: string }> {
+async function postDailyPuzzle(targetSubredditName?: string): Promise<{ created: boolean; postId?: string; issueNumber: number; date: string }> {
   const date = todayUtc();
   const issueNumber = issueNumberForDate(date);
   // A post can be created during the first install before the developer has set
@@ -453,7 +453,12 @@ async function postDailyPuzzle(): Promise<{ created: boolean; postId?: string; i
   if (claimed === null) return { created: false, issueNumber, date };
 
   try {
-    const subredditName = context.subredditName ?? (await reddit.getCurrentSubreddit()).name;
+    const subredditName = targetSubredditName?.trim()
+      || context.subredditName
+      || (await reddit.getCurrentSubreddit()).name;
+    if (!subredditName) {
+      throw new Error("Devvit did not provide a subreddit for the initial Kolorly post.");
+    }
     const post = await reddit.submitCustomPost({
       subredditName,
       title: `Kolorly #${String(issueNumber).padStart(3, "0")} — Today's Palette`,
@@ -629,12 +634,38 @@ app.post("/internal/scheduler/daily-drop", async (c) => {
 });
 
 app.post("/internal/triggers/on-app-install", async (c) => {
+  // The lifecycle payload is the most reliable source of the installation's
+  // subreddit. It is optional in Reddit's event contract, so retain the
+  // request-context fallback for older/partial payloads.
+  const payload = await c.req.json<{ subreddit?: { name?: unknown } }>().catch(
+    (): { subreddit?: { name?: unknown } } => ({}),
+  );
+  const targetSubredditName = typeof payload.subreddit?.name === "string"
+    ? payload.subreddit.name
+    : undefined;
+
+  console.info("[kolorly] onAppInstall received", {
+    subredditName: targetSubredditName ?? "resolved from request context",
+  });
+
   try {
-    const result = await postDailyPuzzle();
+    const result = await postDailyPuzzle(targetSubredditName);
+    console.info("[kolorly] onAppInstall initialization completed", result);
     return c.json({ status: "ok", ...result });
   } catch (error) {
-    console.error("[kolorly] initial post creation failed", error);
-    return c.json({ status: "error", message: error instanceof Error ? error.message : "Initial post creation failed." }, 500);
+    const detail = error instanceof Error
+      ? `${error.name}: ${error.message}${error.stack ? `\n${error.stack}` : ""}`
+      : String(error);
+    console.error("[kolorly] initial post creation deferred; app installation will continue", detail, error instanceof Error ? error.cause : undefined);
+
+    // Creating the first daily post is best-effort. A transient Reddit/Redis
+    // failure must not roll back an otherwise valid app installation. The
+    // moderator menu action remains available to create today's post manually.
+    return c.json({
+      status: "installed-post-deferred",
+      created: false,
+      message: "Kolorly installed, but the first daily post could not be created. A moderator can use the Create today's Kolorly post menu action to retry.",
+    });
   }
 });
 
@@ -656,4 +687,14 @@ app.onError((error, c) => {
   return c.json({ ok: false, error: "Kolorly hit an unexpected server error. Please try again." }, 500);
 });
 
-export default app;
+// Devvit's createServer adapter is required: it binds each incoming request to
+// the AsyncLocalStorage context used by `context`, `reddit`, `redis`, and
+// `settings`. Exporting a bare Hono app leaves those APIs without request
+// context, which causes lifecycle triggers such as OnAppInstall to fail.
+const server = createServer(app);
+server.on("error", (error) => {
+  console.error(`[kolorly] server error: ${error.stack ?? error.message}`);
+});
+server.listen(getServerPort(), () => {
+  console.log(`[kolorly] server listening on port ${getServerPort()}`);
+});

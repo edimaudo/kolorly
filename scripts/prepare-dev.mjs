@@ -76,4 +76,20 @@ if (serverDir !== "dist/server" || serverEntry !== "index.cjs") {
   process.exit(1);
 }
 
+
+const serverSourcePath = resolve("src/server/index.ts");
+if (!existsSync(serverSourcePath)) {
+  console.error("Missing src/server/index.ts. The Devvit server entrypoint is required.");
+  process.exit(1);
+}
+const serverSource = readFileSync(serverSourcePath, "utf8");
+if (!serverSource.includes("createServer(app)") || !serverSource.includes("server.listen(getServerPort()")) {
+  console.error(
+    "The Devvit server is not started with the required createServer adapter. " +
+      "Import createServer/getServerPort from @devvit/web/server, then call " +
+      "createServer(app).listen(getServerPort()) so Reddit, Redis and request context work.",
+  );
+  process.exit(1);
+}
+
 console.log(`Kolorly development environment ready (Node.js ${process.versions.node}).`);
