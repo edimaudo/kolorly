@@ -1,8 +1,6 @@
 {
   "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
   "name": "kolorly",
-  "version": "0.1.0",
-  "description": "A daily five-round colour-mixing puzzle.",
   "post": {
     "dir": "dist/client",
     "entrypoints": {
