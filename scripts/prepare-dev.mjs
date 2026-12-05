@@ -2,15 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
-const [major, minor, patch] = process.versions.node.split(".").map(Number);
-const supportedNode =
-  major > 22 ||
-  (major === 22 && (minor > 20 || (minor === 20 && patch >= 0)));
+const major = Number(process.versions.node.split(".")[0]);
+const supportedNode = major >= 24;
 
 if (!supportedNode) {
   console.error(
-    `Kolorly requires Node.js 22.20.0 or newer. Current version: ${process.versions.node}. ` +
-      "Switch to Node.js 24 (recommended), then run npm run dev again.",
+    `Kolorly requires Node.js 24.0.0 or newer. Current version: ${process.versions.node}. ` +
+      "Switch to Node.js 24, then run npm run dev again.",
   );
   process.exit(1);
 }
@@ -83,11 +81,17 @@ if (!existsSync(serverSourcePath)) {
   process.exit(1);
 }
 const serverSource = readFileSync(serverSourcePath, "utf8");
-if (!serverSource.includes("createServer(app)") || !serverSource.includes("server.listen(getServerPort()")) {
+const hasHonoDevvitBootstrap =
+  serverSource.includes('from "@hono/node-server"') &&
+  serverSource.includes("serve({") &&
+  serverSource.includes("fetch: app.fetch") &&
+  serverSource.includes("createServer,") &&
+  serverSource.includes("port: getServerPort()");
+if (!hasHonoDevvitBootstrap) {
   console.error(
-    "The Devvit server is not started with the required createServer adapter. " +
-      "Import createServer/getServerPort from @devvit/web/server, then call " +
-      "createServer(app).listen(getServerPort()) so Reddit, Redis and request context work.",
+    "The Hono server is not using the Devvit Web request-context adapter. " +
+      "Use serve({ fetch: app.fetch, createServer, port: getServerPort() }) " +
+      "from @hono/node-server and @devvit/web/server.",
   );
   process.exit(1);
 }

@@ -22,10 +22,10 @@ A daily colour-mixing game for Reddit, built as a **Devvit Web** app. The inline
 
 ## Local setup
 
-Prerequisites: Node.js 22.20 or newer, npm, a Reddit account connected to the [Reddit Developer Platform](https://developers.reddit.com/), and a test subreddit where you have moderator permissions.
+Prerequisites: Node.js 24 or newer, npm, a Reddit account connected to the [Reddit Developer Platform](https://developers.reddit.com/), and a test subreddit where you have moderator permissions.
 
 ```bash
-npm install
+npm install --include=dev
 npx devvit login
 npm run type-check
 npm test
@@ -64,7 +64,7 @@ Generate a long random value and keep it private. **Use the same global secret f
 
 The app attempts to create the current day's post on install and every day at `00:00 UTC`. A moderator can also use the subreddit menu item **Create today's Kolorly post**. Creation is idempotent per subreddit and UTC date. If you open the post before setting `puzzleSalt`, the game displays a setup message; set the secret and reload. If scheduled posting is unavailable in a test install, use the moderator menu item to create the post manually.
 
-The Reddit API is configured with the current `user` scope; the old `moderator` scope is deprecated in Devvit 0.15 and is treated as `user`. The result-comment action explicitly runs as the current Reddit user, while moderator-only actions remain behind moderator menu permissions.
+The Reddit API requests `moderator` scope for the user-flair feature. Result-comment submission is explicitly run as the current Reddit user through `asUser: ["SUBMIT_COMMENT"]`; moderator-only post creation remains behind moderator menu permissions.
 
 The default issue-number epoch is **2026-10-30 = #001** so the PRD's examples align: 2026-11-12 is #014 and 2026-11-13 is #015. Change `ISSUE_EPOCH_DATE` in `src/server/services/puzzleGen.ts` before launch if your intended first issue date differs.
 
@@ -76,7 +76,7 @@ The default issue-number epoch is **2026-10-30 = #001** so the PRD's examples al
 4. **Archive practice.** Older posts remain playable. Archive play does not alter a current streak, daily leaderboard, crowd aggregates, or daily completion statistics.
 5. **Flair thresholds are an implementation assumption.** The PRD names `95% Club`, `7-Day Streak`, and `Eagle Eye` but does not define unlock rules. This build uses: 4,750+ total points; a 7-day streak; and 95%+ in every round with no timeout, respectively. Adjust these in `src/server/index.ts` before launch if you want different rules.
 6. **Daily reminders are not activated.** The result card explains that push opt-in is unavailable for this app. Reddit's push-notification capability is gated, so this build does not display a non-functional switch.
-7. **Journeys may need platform enablement.** The app has `permissions.journeys: true`, mounts Reddit's telemetry router, records receipts, and follows the five-step progression. Reddit may reject or drop Journey events until the app's telemetry map is approved/allowlisted. Receipt messages are logged for diagnosis.
+7. **Journeys may need platform enablement.** The app has `permissions.journeys: true`, mounts a Hono-native telemetry adapter for Reddit Journeys, records receipts, and follows the five-step progression. Reddit may reject or drop Journey events until the app's telemetry map is approved/allowlisted. Receipt messages are logged for diagnosis.
 8. **Cultural swatches need editorial review.** The initial 24-colour catalogue and three Friday themes are an authored starter set. Review colour names, regional context, hex values and trivia before making the game broadly available.
 9. **The same salt and catalogue are important for historical posts.** Do not change the seed algorithm or the catalogue after launch without a migration plan; old posts may be played as archive practice.
 10. **Redis retention should be revisited before broad scale.** Devvit currently documents a 5 GB storage limit per installation. The game intentionally retains sessions, user streak profiles, and crowd means so archive posts can still be practised against the original crowd; add and test a retention/compaction policy before very large deployments.
@@ -99,6 +99,7 @@ kolorly/
 │   │   └── styles/app.css
 │   ├── server/
 │   │   ├── index.ts
+│   │   ├── routes/telemetry.ts
 │   │   └── services/puzzleGen.ts
 │   └── shared/
 │       ├── colors.ts
@@ -106,13 +107,15 @@ kolorly/
 ├── devvit.json
 ├── package.json
 ├── tsconfig.json
+├── tsconfig.client.json
+├── tsconfig.server.json
+├── tsconfig.tools.json
 └── vite.config.ts
 ```
 
-## Verification status for this generated source
+## Verification status for this source revision
 
-The pure game-logic suite passes with **10/10 tests**, including full-spectrum palette mapping, tint/shade mapping, HSL conversion, daily puzzle determinism, share formatting, and CIEDE2000 reference calculations. The updated client TypeScript passes Node's syntax check, the CSS parses, and the JSON configuration files are valid. A full project TypeScript check and Vite/Devvit production build have not been completed because dependencies are not installed in this environment; this runtime has Node.js 22.16 while the project requires 22.20 or newer. The updated UI has not yet been verified in a real browser or inside Reddit's iOS, Android, or desktop clients. Manual screen-reader testing and a formal WCAG audit also remain outstanding.
-
+The automated Node test suite passes with **20/20 tests**. It includes colour conversion and CIEDE2000 reference checks, palette mapping, deterministic daily puzzle generation, share-text formatting, flair preservation, the Hono server bootstrap, the five Hono-native Journeys endpoints, and regression checks for Redis transaction usage and the typed Reddit post ID. JSON configuration and JavaScript startup-helper syntax are also validated. A full SDK TypeScript check and Vite/Devvit production build have not been completed in this environment because npm registry DNS resolution failed (`EAI_AGAIN`) and the dependencies could not be installed. Run `npm install --include=dev`, `npm run type-check`, and `npm run build` in a Node.js 24 environment before deploying. A live Reddit playtest, assistive-technology testing, and a formal WCAG audit remain outstanding.
 ## Vercel standalone test build
 
 This project includes a separate Vercel build for reviewing the game in a normal browser before installing it on Reddit. It is a standalone test build, not the production backend:

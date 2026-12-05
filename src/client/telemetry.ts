@@ -1,3 +1,8 @@
+/**
+ * Journeys use the official Devvit client telemetry API. The matching server
+ * endpoints are implemented as native Hono handlers under /api/telemetry,
+ * avoiding the Express-only createTelemetryRouter adapter.
+ */
 import { telemetry } from "@devvit/analytics/client/reddit";
 
 interface EventReceipt {
@@ -19,7 +24,7 @@ export async function markAppReady(): Promise<void> {
     const result = await telemetry.appReady();
     reportReceipt("App.Ready", result);
   } catch (error) {
-    console.debug("[kolorly] App.Ready was not recorded", error);
+    console.debug("[kolorly] App.Ready telemetry request was unavailable", error);
   }
 }
 
@@ -28,7 +33,7 @@ export async function startJourney(): Promise<void> {
     const result = await telemetry.startJourney();
     reportReceipt("Journey.Start", result);
   } catch (error) {
-    console.debug("[kolorly] Journey.Start was not recorded", error);
+    console.debug("[kolorly] Journey.Start telemetry request was unavailable", error);
   }
 }
 
@@ -37,7 +42,7 @@ export async function recordProgress(progress: number, action = "swatch_locked")
     const result = await telemetry.progress({ progress, action });
     reportReceipt("Journey.Progress", result);
   } catch (error) {
-    console.debug("[kolorly] Journey.Progress was not recorded", error);
+    console.debug("[kolorly] Journey.Progress telemetry request was unavailable", error);
   }
 }
 
@@ -46,7 +51,7 @@ export async function recordInteraction(action: "result_swatch_opened" | "share_
     const result = await telemetry.interaction({ action });
     reportReceipt("Journey.Interaction", result);
   } catch (error) {
-    console.debug("[kolorly] Journey.Interaction was not recorded", error);
+    console.debug("[kolorly] Journey.Interaction telemetry request was unavailable", error);
   }
 }
 
@@ -55,6 +60,6 @@ export async function endJourney(score: number): Promise<void> {
     const result = await telemetry.endJourney({ complete: true, game: { win: true, score } });
     reportReceipt("Journey.End", result);
   } catch (error) {
-    console.debug("[kolorly] Journey.End was not recorded", error);
+    console.debug("[kolorly] Journey.End telemetry request was unavailable", error);
   }
 }

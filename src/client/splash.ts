@@ -1,6 +1,5 @@
 import { requestExpandedMode } from "@devvit/web/client";
 import { api, isStandaloneMode, type InitResponse } from "./api";
-import { markAppReady, startJourney } from "./telemetry";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw new Error("Kolorly could not find its app container.");
@@ -60,7 +59,8 @@ function render(data: InitResponse): void {
     </section>
   `;
   root!.querySelector<HTMLButtonElement>("#play-button")?.addEventListener("click", (event) => {
-    if (data.status !== "COMPLETED") void startJourney();
+    // Navigate synchronously from the trusted click. Journey.Start is emitted
+    // by the expanded game after it loads so the splash WebView cannot abort it.
     try {
       requestExpandedMode(event, "game", { title: "Kolorly · Daily palette" });
     } catch (error) {
@@ -78,7 +78,6 @@ async function boot(): Promise<void> {
   try {
     const data = await api.init();
     render(data);
-    void markAppReady();
   } catch (error) {
     root!.innerHTML = `<section class="inline-error-card"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>kolorly</span></div><h2>Today's palette is taking a breather.</h2><p>${escapeHtml(error instanceof Error ? error.message : "Please reload the post and try again.")}</p><button class="secondary-button" id="retry">Try again</button></section>`;
     root!.querySelector<HTMLButtonElement>("#retry")?.addEventListener("click", () => void boot());

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { createTelemetryRouter } from "@devvit/analytics/server/reddit";
+import { serve } from "@hono/node-server";
 import { context, createServer, getServerPort, redis, reddit, settings } from "@devvit/web/server";
 import { averageLab, colourAccuracy, hexToLab, labToHex } from "../shared/colors";
 import { formatShareText } from "../shared/shareText";
@@ -16,9 +16,11 @@ import type {
 } from "../shared/types";
 import culturalColors from "../../assets/cultural_colors.json";
 import fridayPalettes from "../../assets/friday_palettes.json";
+import { telemetryRoutes } from "./routes/telemetry";
 import { generateDailyPuzzle, issueNumberForDate } from "./services/puzzleGen";
 
 const app = new Hono();
+app.route("/api/telemetry", telemetryRoutes);
 const ROUND_TIME_MS = 12_000;
 const EMPTY_CROWD: CrowdAggregate = { sumL: 0, sumA: 0, sumB: 0, count: 0 };
 const FLAIR_PRESENTATION: Record<string, { backgroundColor: string; textColor: "dark" | "light" }> = {
@@ -27,8 +29,10 @@ const FLAIR_PRESENTATION: Record<string, { backgroundColor: string; textColor: "
   "Eagle Eye": { backgroundColor: "#457B9D", textColor: "light" },
 };
 
+type RedditPostId = `t3_${string}`;
+
 interface RequestIdentity {
-  postId: string;
+  postId: RedditPostId;
   userId: string;
   username: string;
   subredditName: string;
@@ -59,7 +63,7 @@ function isDateString(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00.000Z`));
 }
 
-function parseJson<T>(value: string | null, fallback: T): T {
+function parseJson<T>(value: string | null | undefined, fallback: T): T {
   if (!value) return fallback;
   try {
     return JSON.parse(value) as T;
@@ -107,8 +111,9 @@ function getPostDataDate(): { date: string; issueNumber: number } {
 }
 
 async function getRequestIdentity(): Promise<RequestIdentity> {
-  const postId = context.postId;
-  if (!postId) throw new Error("This game must be opened from a Kolorly post.");
+  const rawPostId = context.postId;
+  if (!rawPostId?.startsWith("t3_")) throw new Error("This game must be opened from a Kolorly post.");
+  const postId = rawPostId as RedditPostId;
 
   const user = await reddit.getCurrentUser();
   const username = user?.username;
@@ -185,6 +190,53 @@ async function getDailyStats(date: string): Promise<DailyStats> {
   return parseJson<DailyStats>(await redis.get(`kolorly:stats:${date}`), { completedCount: 0, scoreSum: 0 });
 }
 
+/**
+ * Serialize per-installation daily state mutations.
+ *
+ * Devvit 0.15.6's TxClientLike is a queued command builder: transaction.get()
+ * returns the transaction client, not the stored value. Read/modify/write logic
+ * therefore uses a short-lived Redis SET NX lock, while write batches remain
+ * grouped in MULTI/EXEC where more than one key must change together.
+ */
+const MUTATION_LOCK_LEASE_MS = 30_000;
+const MUTATION_LOCK_WAIT_MS = 5_000;
+
+async function withMutationLock<T>(date: string, operation: () => Promise<T>): Promise<T> {
+  const lockKey = `kolorly:mutation-lock:${date}`;
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const deadline = Date.now() + MUTATION_LOCK_WAIT_MS;
+  let acquired = false;
+
+  while (Date.now() <= deadline) {
+    const result = await redis.set(lockKey, token, {
+      nx: true,
+      expiration: new Date(Date.now() + MUTATION_LOCK_LEASE_MS),
+    });
+    if (result === "OK") {
+      acquired = true;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+
+  if (!acquired) {
+    throw new Error("Kolorly is processing another update. Please try again in a moment.");
+  }
+
+  try {
+    return await operation();
+  } finally {
+    // Check ownership before release. The generous lease keeps normal game
+    // mutations well inside the expiration window and avoids deleting another
+    // request's lock if this request was unexpectedly delayed.
+    try {
+      if (await redis.get(lockKey) === token) await redis.del(lockKey);
+    } catch (error) {
+      console.warn("[kolorly] could not release mutation lock; it will expire automatically", error);
+    }
+  }
+}
+
 function sessionToGameResponse(session: SessionState, puzzle: DailyPuzzle, notice?: string): GameResponse {
   const revealPending = session.status === "IN_PROGRESS" && session.roundStartedAt === null && session.rounds.length > 0;
   const round = session.status === "COMPLETED" || revealPending ? null : puzzle.rounds[session.currentRound - 1] ?? null;
@@ -244,189 +296,194 @@ async function getInitPayload(game: GameContext): Promise<InitResponse> {
 
 async function startRound(game: GameContext, advance = false): Promise<{ session: SessionState; notice?: string }> {
   const { sessionKey, identity } = game;
-  let notice: string | undefined;
+  return withMutationLock(identity.date, async () => {
+    let notice: string | undefined;
+    let shouldAdvance = advance;
 
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const transaction = await redis.watch(sessionKey);
-    const current = parseJson<SessionState>(await transaction.get(sessionKey), emptySession(identity));
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const current = await getSession(sessionKey, identity);
 
-    if (current.status === "COMPLETED") {
-      await transaction.unwatch();
-      return { session: current };
-    }
+      if (current.status === "COMPLETED") return { session: current, notice };
 
-    if (current.status === "IN_PROGRESS" && current.roundStartedAt === null && current.rounds.length > 0 && !advance) {
-      await transaction.unwatch();
-      return { session: current, notice };
-    }
-
-    if (current.status === "IN_PROGRESS" && current.roundStartedAt !== null && Date.now() - current.roundStartedAt >= ROUND_TIME_MS) {
-      await transaction.unwatch();
-      try {
-        await submitRound(game, "#808080", current.currentRound, true);
-        notice = "A round timed out while you were away. Your next swatch is ready.";
-      } catch (error) {
-        // Another request may have submitted the same expired round after our WATCH ended.
-        if (!(error instanceof Error) || !error.message.includes("already been submitted")) throw error;
+      if (
+        current.status === "IN_PROGRESS" &&
+        current.roundStartedAt === null &&
+        current.rounds.length > 0 &&
+        !shouldAdvance
+      ) {
+        return { session: current, notice };
       }
-      continue;
-    }
 
-    const next = { ...current };
-    if (next.status === "UNSTARTED") {
-      next.status = "IN_PROGRESS";
-      next.startedAt = Date.now();
-      next.currentRound = 1;
-    }
-    if (next.roundStartedAt === null) next.roundStartedAt = Date.now();
+      if (
+        current.status === "IN_PROGRESS" &&
+        current.roundStartedAt !== null &&
+        Date.now() - current.roundStartedAt >= ROUND_TIME_MS
+      ) {
+        await submitRoundUnderLock(game, "#808080", current.currentRound, true);
+        notice = "A round timed out while you were away. Your next swatch is ready.";
+        shouldAdvance = true;
+        continue;
+      }
 
-    await transaction.multi();
-    await transaction.set(sessionKey, JSON.stringify(next));
-    const committed = await transaction.exec();
-    if (committed !== null) {
+      const next = { ...current };
+      if (next.status === "UNSTARTED") {
+        next.status = "IN_PROGRESS";
+        next.startedAt = Date.now();
+        next.currentRound = 1;
+      }
+      if (next.roundStartedAt === null) next.roundStartedAt = Date.now();
+
+      await redis.set(sessionKey, JSON.stringify(next));
       await redis.zAdd(game.participantKey, { member: identity.userId, score: Date.now() });
       return { session: next, notice };
     }
-  }
 
-  throw new Error("Kolorly could not start this round. Please try again.");
+    throw new Error("Kolorly could not start this round. Please try again.");
+  });
 }
 
-async function submitRound(game: GameContext, submittedHex: string, expectedRound: number, forcedTimeout = false): Promise<{ session: SessionState; result: RoundResult }> {
-  if (!/^#[0-9a-fA-F]{6}$/.test(submittedHex)) throw new Error("The submitted colour is not valid.");
-  if (!Number.isInteger(expectedRound) || expectedRound < 1 || expectedRound > 5) throw new Error("The submitted round number is not valid.");
-
+async function submitRoundUnderLock(
+  game: GameContext,
+  submittedHex: string,
+  expectedRound: number,
+  forcedTimeout = false,
+): Promise<{ session: SessionState; result: RoundResult }> {
   const { identity, puzzle, sessionKey, profileKey, leaderboardKey } = game;
-  const roundNumberFromSession = (await getSession(sessionKey, identity)).currentRound;
-  if (roundNumberFromSession !== expectedRound) throw new Error("This swatch has already been submitted. Load the next one.");
-  const crowdKey = getCrowdKey(identity.date, roundNumberFromSession);
-  const statsKey = `kolorly:stats:${identity.date}`;
-
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const transaction = await redis.watch(sessionKey, crowdKey, profileKey, leaderboardKey, statsKey);
-    const session = parseJson<SessionState>(await transaction.get(sessionKey), emptySession(identity));
-    if (session.status !== "IN_PROGRESS" || session.currentRound < 1 || session.currentRound > 5) {
-      await transaction.unwatch();
-      throw new Error("There is no active round to submit.");
-    }
-    // The crowd key is chosen from the session snapshot read before WATCH.
-    // Reject a raced submission instead of writing a newer round into an older crowd bucket.
-    if (session.currentRound !== roundNumberFromSession || session.currentRound !== expectedRound) {
-      await transaction.unwatch();
-      throw new Error("This swatch has already been submitted. Load the next one.");
-    }
-    if (session.roundStartedAt === null) {
-      await transaction.unwatch();
-      throw new Error("The round timer has not started. Return to the game and try again.");
-    }
-
-    const target = puzzle.rounds[session.currentRound - 1];
-    const elapsed = Date.now() - session.roundStartedAt;
-    const timedOut = forcedTimeout || elapsed >= ROUND_TIME_MS;
-    const guessHex = submittedHex.toUpperCase();
-    const measured = colourAccuracy(target.targetHex, guessHex);
-    const accuracyPct = timedOut ? 0 : measured.accuracyPct;
-    const roundScore = timedOut ? 0 : measured.roundScore;
-
-    const crowd = parseJson<CrowdAggregate>(await transaction.get(crowdKey), EMPTY_CROWD);
-    let nextCrowd = crowd;
-    if (!timedOut && !identity.isArchive) {
-      const lab = hexToLab(guessHex);
-      nextCrowd = {
-        sumL: crowd.sumL + lab.L,
-        sumA: crowd.sumA + lab.a,
-        sumB: crowd.sumB + lab.b,
-        count: crowd.count + 1,
-      };
-    }
-    const crowdMean = averageLab(nextCrowd);
-    const crowdAvgHex = crowdMean ? labToHex(crowdMean) : "#808080";
-    const crowdAccuracyPct = Number(colourAccuracy(target.targetHex, crowdAvgHex).accuracyPct.toFixed(1));
-
-    const result: RoundResult = {
-      round: session.currentRound,
-      targetHex: target.targetHex,
-      guessHex,
-      deltaE: measured.deltaE,
-      accuracyPct,
-      roundScore,
-      crowdAvgHex,
-      crowdAccuracyPct,
-      crowdCount: nextCrowd.count,
-      ...(target.triviaTitle ? { triviaTitle: target.triviaTitle } : {}),
-      ...(target.triviaNote ? { triviaNote: target.triviaNote } : {}),
-      ...(timedOut ? { timedOut: true } : {}),
-    };
-
-    const nextSession: SessionState = {
-      ...session,
-      rounds: [...session.rounds, result],
-      totalScore: session.totalScore + roundScore,
-      currentRound: session.currentRound,
-      roundStartedAt: null,
-    };
-
-    let nextProfile: UserProfile | null = null;
-    let nextStats: DailyStats | null = null;
-    if (session.currentRound === 5) {
-      nextSession.status = "COMPLETED";
-      nextSession.completedAt = Date.now();
-      nextSession.currentRound = 5;
-      if (!identity.isArchive) {
-        const profile = parseJson<UserProfile>(await transaction.get(profileKey), emptyProfile());
-        const yesterday = new Date(Date.parse(`${identity.date}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
-        const streak = profile.lastCompletedDate === identity.date
-          ? profile.streak
-          : profile.lastCompletedDate === yesterday ? profile.streak + 1 : 1;
-        const unlocked = new Set(profile.unlockedFlairs);
-        if (nextSession.totalScore >= 4_750) unlocked.add("95% Club");
-        if (streak >= 7) unlocked.add("7-Day Streak");
-        if (nextSession.rounds.every((round) => !round.timedOut && round.accuracyPct >= 95)) unlocked.add("Eagle Eye");
-        nextProfile = {
-          streak,
-          maxStreak: Math.max(profile.maxStreak, streak),
-          lastCompletedDate: identity.date,
-          unlockedFlairs: [...unlocked],
-          equippedFlairs: profile.equippedFlairs,
-        };
-        nextSession.streak = nextProfile.streak;
-        nextSession.maxStreak = nextProfile.maxStreak;
-        nextSession.earnedFlairs = nextProfile.unlockedFlairs;
-        nextSession.equippedFlairs = nextProfile.equippedFlairs;
-        const stats = parseJson<DailyStats>(await transaction.get(statsKey), { completedCount: 0, scoreSum: 0 });
-        nextStats = { completedCount: stats.completedCount + 1, scoreSum: stats.scoreSum + nextSession.totalScore };
-      }
-    } else {
-      nextSession.currentRound = session.currentRound + 1;
-    }
-
-    await transaction.multi();
-    await transaction.set(sessionKey, JSON.stringify(nextSession));
-    if (!identity.isArchive && !timedOut) await transaction.set(crowdKey, JSON.stringify(nextCrowd));
-    if (nextProfile) await transaction.set(profileKey, JSON.stringify(nextProfile));
-    if (nextStats) {
-      await transaction.set(statsKey, JSON.stringify(nextStats));
-      await transaction.zAdd(leaderboardKey, { member: identity.userId, score: nextSession.totalScore });
-    }
-    const committed = await transaction.exec();
-    if (committed === null) continue;
-
-    if (nextSession.status === "COMPLETED" && !identity.isArchive) {
-      const [count, rank] = await Promise.all([
-        redis.zCard(leaderboardKey),
-        redis.zRank(leaderboardKey, identity.userId),
-      ]);
-      nextSession.playerCount = count;
-      nextSession.percentile = count > 0 && typeof rank === "number"
-        ? Math.max(1, Math.ceil(((count - rank) / count) * 100))
-        : null;
-      await redis.set(sessionKey, JSON.stringify(nextSession));
-    }
-
-    return { session: nextSession, result };
+  const session = await getSession(sessionKey, identity);
+  if (session.currentRound !== expectedRound) {
+    throw new Error("This swatch has already been submitted. Load the next one.");
+  }
+  if (session.status !== "IN_PROGRESS" || session.currentRound < 1 || session.currentRound > 5) {
+    throw new Error("There is no active round to submit.");
+  }
+  if (session.roundStartedAt === null) {
+    throw new Error("The round timer has not started. Return to the game and try again.");
   }
 
-  throw new Error("Your round was updated somewhere else. Refresh the game to continue.");
+  const crowdKey = getCrowdKey(identity.date, session.currentRound);
+  const statsKey = `kolorly:stats:${identity.date}`;
+  const target = puzzle.rounds[session.currentRound - 1];
+  const elapsed = Date.now() - session.roundStartedAt;
+  const timedOut = forcedTimeout || elapsed >= ROUND_TIME_MS;
+  const guessHex = submittedHex.toUpperCase();
+  const measured = colourAccuracy(target.targetHex, guessHex);
+  const accuracyPct = timedOut ? 0 : measured.accuracyPct;
+  const roundScore = timedOut ? 0 : measured.roundScore;
+
+  const crowd = await getCrowd(crowdKey);
+  let nextCrowd = crowd;
+  if (!timedOut && !identity.isArchive) {
+    const lab = hexToLab(guessHex);
+    nextCrowd = {
+      sumL: crowd.sumL + lab.L,
+      sumA: crowd.sumA + lab.a,
+      sumB: crowd.sumB + lab.b,
+      count: crowd.count + 1,
+    };
+  }
+  const crowdMean = averageLab(nextCrowd);
+  const crowdAvgHex = crowdMean ? labToHex(crowdMean) : "#808080";
+  const crowdAccuracyPct = Number(colourAccuracy(target.targetHex, crowdAvgHex).accuracyPct.toFixed(1));
+
+  const result: RoundResult = {
+    round: session.currentRound,
+    targetHex: target.targetHex,
+    guessHex,
+    deltaE: measured.deltaE,
+    accuracyPct,
+    roundScore,
+    crowdAvgHex,
+    crowdAccuracyPct,
+    crowdCount: nextCrowd.count,
+    ...(target.triviaTitle ? { triviaTitle: target.triviaTitle } : {}),
+    ...(target.triviaNote ? { triviaNote: target.triviaNote } : {}),
+    ...(timedOut ? { timedOut: true } : {}),
+  };
+
+  const nextSession: SessionState = {
+    ...session,
+    rounds: [...session.rounds, result],
+    totalScore: session.totalScore + roundScore,
+    currentRound: session.currentRound,
+    roundStartedAt: null,
+  };
+
+  let nextProfile: UserProfile | null = null;
+  let nextStats: DailyStats | null = null;
+  if (session.currentRound === 5) {
+    nextSession.status = "COMPLETED";
+    nextSession.completedAt = Date.now();
+    nextSession.currentRound = 5;
+    if (!identity.isArchive) {
+      const profile = await getProfile(profileKey);
+      const yesterday = new Date(Date.parse(`${identity.date}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+      const streak = profile.lastCompletedDate === identity.date
+        ? profile.streak
+        : profile.lastCompletedDate === yesterday ? profile.streak + 1 : 1;
+      const unlocked = new Set(profile.unlockedFlairs);
+      if (nextSession.totalScore >= 4_750) unlocked.add("95% Club");
+      if (streak >= 7) unlocked.add("7-Day Streak");
+      if (nextSession.rounds.every((round) => !round.timedOut && round.accuracyPct >= 95)) unlocked.add("Eagle Eye");
+      nextProfile = {
+        streak,
+        maxStreak: Math.max(profile.maxStreak, streak),
+        lastCompletedDate: identity.date,
+        unlockedFlairs: [...unlocked],
+        equippedFlairs: profile.equippedFlairs,
+      };
+      nextSession.streak = nextProfile.streak;
+      nextSession.maxStreak = nextProfile.maxStreak;
+      nextSession.earnedFlairs = nextProfile.unlockedFlairs;
+      nextSession.equippedFlairs = nextProfile.equippedFlairs;
+      const stats = await getDailyStats(identity.date);
+      nextStats = { completedCount: stats.completedCount + 1, scoreSum: stats.scoreSum + nextSession.totalScore };
+    }
+  } else {
+    nextSession.currentRound = session.currentRound + 1;
+  }
+
+  // All read/modify/write work is protected by withMutationLock. Use MULTI/EXEC
+  // only for the grouped writes; TxClientLike.get() is a queued command and is
+  // not a value-returning getter in the current SDK.
+  const transaction = await redis.watch(sessionKey, crowdKey, profileKey, leaderboardKey, statsKey);
+  await transaction.multi();
+  await transaction.set(sessionKey, JSON.stringify(nextSession));
+  if (!identity.isArchive && !timedOut) await transaction.set(crowdKey, JSON.stringify(nextCrowd));
+  if (nextProfile) await transaction.set(profileKey, JSON.stringify(nextProfile));
+  if (nextStats) {
+    await transaction.set(statsKey, JSON.stringify(nextStats));
+    await transaction.zAdd(leaderboardKey, { member: identity.userId, score: nextSession.totalScore });
+  }
+  await transaction.exec();
+
+  if (nextSession.status === "COMPLETED" && !identity.isArchive) {
+    const [count, rank] = await Promise.all([
+      redis.zCard(leaderboardKey),
+      redis.zRank(leaderboardKey, identity.userId),
+    ]);
+    nextSession.playerCount = count;
+    nextSession.percentile = count > 0 && typeof rank === "number"
+      ? Math.max(1, Math.ceil(((count - rank) / count) * 100))
+      : null;
+    await redis.set(sessionKey, JSON.stringify(nextSession));
+  }
+
+  return { session: nextSession, result };
+}
+
+async function submitRound(
+  game: GameContext,
+  submittedHex: string,
+  expectedRound: number,
+  forcedTimeout = false,
+): Promise<{ session: SessionState; result: RoundResult }> {
+  if (!/^#[0-9a-fA-F]{6}$/.test(submittedHex)) throw new Error("The submitted colour is not valid.");
+  if (!Number.isInteger(expectedRound) || expectedRound < 1 || expectedRound > 5) {
+    throw new Error("The submitted round number is not valid.");
+  }
+  return withMutationLock(game.identity.date, () =>
+    submitRoundUnderLock(game, submittedHex, expectedRound, forcedTimeout),
+  );
 }
 
 async function postDailyPuzzle(targetSubredditName?: string): Promise<{ created: boolean; postId?: string; issueNumber: number; date: string }> {
@@ -440,17 +497,16 @@ async function postDailyPuzzle(targetSubredditName?: string): Promise<{ created:
   if (existing && existing !== "PENDING") return { created: false, postId: existing, issueNumber, date };
   if (existing === "PENDING") return { created: false, issueNumber, date };
 
-  const transaction = await redis.watch(postKey);
-  const marker = await transaction.get(postKey);
-  if (marker) {
-    await transaction.unwatch();
-    return { created: false, ...(marker !== "PENDING" ? { postId: marker } : {}), issueNumber, date };
+  // SET NX is the atomic claim operation; TxClientLike.get() cannot return a
+  // value for an in-transaction read in Devvit 0.15.6.
+  const claim = await redis.set(postKey, "PENDING", {
+    nx: true,
+    expiration: new Date(Date.now() + 5 * 60_000),
+  });
+  if (claim !== "OK") {
+    const marker = await redis.get(postKey);
+    return { created: false, ...(marker && marker !== "PENDING" ? { postId: marker } : {}), issueNumber, date };
   }
-  await transaction.multi();
-  await transaction.set(postKey, "PENDING");
-  await transaction.expire(postKey, 300);
-  const claimed = await transaction.exec();
-  if (claimed === null) return { created: false, issueNumber, date };
 
   try {
     const subredditName = targetSubredditName?.trim()
@@ -469,7 +525,7 @@ async function postDailyPuzzle(targetSubredditName?: string): Promise<{ created:
     await redis.set(postKey, post.id);
     return { created: true, postId: post.id, issueNumber, date };
   } catch (error) {
-    await redis.del(postKey);
+    if (await redis.get(postKey) === "PENDING") await redis.del(postKey);
     throw error;
   }
 }
@@ -522,34 +578,33 @@ app.post("/api/share", async (c) => {
   let reserved = false;
   try {
     game = await getGameContext();
-    const session = await getSession(game.sessionKey, game.identity);
-    if (session.status !== "COMPLETED") return c.json<ApiError>({ ok: false, error: "Complete all five swatches before sharing your result." }, 409);
-    if (session.hasCommented) return c.json({ ok: true, hasCommented: true, alreadyPosted: true });
-
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const transaction = await redis.watch(game.sessionKey);
-      const current = parseJson<SessionState>(await transaction.get(game.sessionKey), emptySession(game.identity));
-      if (current.hasCommented) {
-        await transaction.unwatch();
-        return c.json({ ok: true, hasCommented: true, alreadyPosted: true });
-      }
+    const reservation = await withMutationLock(game.identity.date, async () => {
+      const current = await getSession(game!.sessionKey, game!.identity);
+      if (current.status !== "COMPLETED") return { status: "incomplete" as const };
+      if (current.hasCommented) return { status: "already-posted" as const };
       current.hasCommented = true;
-      await transaction.multi();
-      await transaction.set(game.sessionKey, JSON.stringify(current));
-      if (await transaction.exec() !== null) {
-        reserved = true;
-        break;
-      }
+      await redis.set(game!.sessionKey, JSON.stringify(current));
+      return { status: "reserved" as const, session: current };
+    });
+    if (reservation.status === "incomplete") {
+      return c.json<ApiError>({ ok: false, error: "Complete all five swatches before sharing your result." }, 409);
     }
-    if (!reserved) return c.json<ApiError>({ ok: false, error: "Your result is already being posted. Refresh to check its status." }, 409);
+    if (reservation.status === "already-posted") {
+      return c.json({ ok: true, hasCommented: true, alreadyPosted: true });
+    }
+    reserved = true;
 
-    const comment = await reddit.submitComment({ id: game.identity.postId, text: makeShareText(session), runAs: "USER" });
+    const comment = await reddit.submitComment({ id: game.identity.postId, text: makeShareText(reservation.session), runAs: "USER" });
     return c.json({ ok: true, hasCommented: true, commentId: comment.id });
   } catch (error) {
     if (game && reserved) {
-      const current = await getSession(game.sessionKey, game.identity);
-      current.hasCommented = false;
-      await redis.set(game.sessionKey, JSON.stringify(current));
+      await withMutationLock(game.identity.date, async () => {
+        const current = await getSession(game!.sessionKey, game!.identity);
+        current.hasCommented = false;
+        await redis.set(game!.sessionKey, JSON.stringify(current));
+      }).catch((unlockError) => {
+        console.error("[kolorly] failed to release a reserved share after Reddit rejected the comment", unlockError);
+      });
     }
     const body: ApiError = {
       ok: false,
@@ -679,9 +734,6 @@ app.post("/internal/menu/create-daily-post", async (c) => {
   }
 });
 
-// The adapter mounts Reddit's supported client-side Journeys event routes.
-app.use(createTelemetryRouter());
-
 app.onError((error, c) => {
   console.error("[kolorly] unhandled server error", error);
   return c.json({ ok: false, error: "Kolorly hit an unexpected server error. Please try again." }, 500);
@@ -691,10 +743,11 @@ app.onError((error, c) => {
 // the AsyncLocalStorage context used by `context`, `reddit`, `redis`, and
 // `settings`. Exporting a bare Hono app leaves those APIs without request
 // context, which causes lifecycle triggers such as OnAppInstall to fail.
-const server = createServer(app);
+const server = serve({
+  fetch: app.fetch,
+  createServer,
+  port: getServerPort(),
+});
 server.on("error", (error) => {
   console.error(`[kolorly] server error: ${error.stack ?? error.message}`);
-});
-server.listen(getServerPort(), () => {
-  console.log(`[kolorly] server listening on port ${getServerPort()}`);
 });

@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.20.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "build": "vite build",
     "build:vercel": "vite build --config vite.config.vercel.ts",
-    "type-check": "tsc --noEmit",
+    "type-check": "tsc --noEmit -p tsconfig.client.json && tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.tools.json",
     "test": "node --experimental-strip-types --test src/shared/*.test.ts src/server/services/*.test.ts",
     "dev": "devvit playtest",
     "watch": "vite build --watch",
@@ -19,14 +19,17 @@
   },
   "dependencies": {
     "@devvit/analytics": "0.15.6",
+    "@devvit/protos": "0.15.6",
+    "@devvit/shared-types": "0.15.6",
     "@devvit/web": "0.15.6",
+    "@hono/node-server": "2.1.6",
     "hono": "4.13.23"
   },
   "devDependencies": {
     "@devvit/start": "0.15.6",
     "@types/node": "24.19.4",
     "devvit": "0.15.6",
-    "typescript": "5.9.3",
-    "vite": "7.3.5"
+    "typescript": "6.0.3",
+    "vite": "8.3.7"
   }
 }

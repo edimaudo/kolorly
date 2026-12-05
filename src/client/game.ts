@@ -2,7 +2,7 @@ import { requestExpandedMode } from "@devvit/web/client";
 import { api, isStandaloneMode, type GameResponse, type InitResponse, type RoundResult } from "./api";
 import { hslToHex, hslToRgb, palettePointToHsl } from "../shared/colors";
 import { formatShareText } from "../shared/shareText";
-import { endJourney, markAppReady, recordInteraction, recordProgress } from "./telemetry";
+import { endJourney, markAppReady, recordInteraction, recordProgress, startJourney } from "./telemetry";
 
 const root = document.querySelector<HTMLElement>("#app");
 const toast = document.querySelector<HTMLElement>("#toast");
@@ -726,7 +726,11 @@ async function boot(): Promise<void> {
     const state = await api.startRound();
     currentGame = state;
     renderGame(state, currentInit);
-    void markAppReady();
+    void markAppReady().then(() => {
+      // The splash Play click already initiated this journey; emit Start after
+      // the expanded game is interactive and App.Ready has completed.
+      if (state.status !== "COMPLETED") void startJourney();
+    });
   } catch (error) {
     root!.classList.add("single-state");
     root!.innerHTML = `<section class="error-state" role="alert"><div class="brand-lockup"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>kolorly</span></div><h2>Kolorly couldn't load.</h2><p>${escapeHtml(error instanceof Error ? error.message : "Please reload this post and try again.")}</p><button class="primary-button" id="retry-app" type="button">Try again</button></section>`;
